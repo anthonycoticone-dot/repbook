@@ -487,3 +487,10 @@ dialog.sheet { margin-bottom: var(--kb, 0px); max-height: calc(92vh - var(--kb, 
   .tbl-wrap { overflow-x: hidden; }
   .tbl-q .note { white-space: normal; max-width: none; }
 }
+
+/* v28 account numbers */
+.v-stats { margin-top: 16px; }
+.v-stats .kpis { margin-bottom: 8px; }
+.kpi span.up { color: var(--accent); }
+.kpi span.down { color: var(--bad); }
+.acct-stats { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; color: var(--muted); font-size: 14px; }

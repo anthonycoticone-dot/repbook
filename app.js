@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 28, date: '2026-12-20', items: ['Each account now shows its numbers at the top: sales and GP this year, how that compares with the same time last year, orders and average order, last order, the last 12 months, and open quotes'] },
   { v: 27, date: '2026-12-20', items: ['Commission tables on a phone are locked to the screen width, so By Account and By Month no longer slide side to side'] },
   { v: 26, date: '2026-12-20', items: ['Boxes and tables use more of the screen on a phone, on Today, Accounts, Sales and Commission', 'When you type in a pop-up (like typing CLEAR, or a note), it moves up above the keyboard so you can always see what you are typing'] },
   { v: 25, date: '2026-12-20', items: ['RepBook 1.0, the first version for testers. Everything from the test builds is in: accounts and prospects, sales, quotes, commission with your own plan, follow-ups and reminders, Talk To Type, spreadsheet import and export, backups and the app tour', 'Version numbers now go 1.0, 1.1, 1.2 and so on, and the list below groups updates by day'] },
@@ -720,6 +721,7 @@ function openView(id) {
   $('v-name').textContent = a.name;
   $('v-kind').textContent = a.kind === 'Account' ? 'My Account' : 'Prospect';
 
+  renderAcctStats(a);
   const nb = $('v-next');
   nb.hidden = !a.next;
   nb.replaceChildren();
@@ -1616,6 +1618,42 @@ $('ord-cust').addEventListener('keydown', (e) => {
   if (first) first.click();
 });
 $('ord-change').addEventListener('click', () => { pickAcct(null); $('ord-cust').value = ''; $('ord-cust').focus(); });
+
+// Account numbers at a glance (v28). Year = your plan year (Settings, Year starts).
+function renderAcctStats(a) {
+  const box = $('v-stats');
+  box.replaceChildren();
+  const rows = acctMonths(a);
+  const ords = db.orders.filter((o) => o.acct === a.id);
+  const qs = db.quotes.filter((q) => q.acct === a.id && q.stage === 'open');
+  box.hidden = !db.settings.trackSales || (!rows.length && !qs.length);
+  if (box.hidden) return;
+  const now = thisMonth();
+  const fy = fiscal(now).startYear;
+  const sum = (list, k) => list.reduce((t, r) => t + (r[k] || 0), 0);
+  const ytd = rows.filter((r) => fiscal(r.month).startYear === fy && r.month <= now);
+  const lyEnd = addMonths(now, -12);
+  const ly = rows.filter((r) => fiscal(r.month).startYear === fy - 1 && r.month <= lyEnd);
+  const l12 = rows.filter((r) => r.month > addMonths(now, -12) && r.month <= now);
+  const sales = sum(ytd, 'sales'), gpRows = ytd.filter((r) => r.gp != null), gp = sum(gpRows, 'gp');
+  const gpSales = sum(gpRows, 'sales');
+  const lySales = sum(ly, 'sales');
+  const yLabel = db.settings.fyStart === 1 ? String(fy) : 'FY' + String(fy).slice(2) + '/' + String(fy + 1).slice(2);
+  const k = el('div', 'kpis two-only');
+  const kpi = (label, val, sub, cls) => { const d = el('div', 'kpi'); const s = el('span', cls || null, sub); d.append(el('small', null, label), el('b', null, val), s); k.append(d); };
+  const ch = lySales > 0 ? ((sales - lySales) / lySales) * 100 : null;
+  kpi('Sales ' + yLabel, money(sales), ch == null ? (ly.length ? '' : 'No sales same time last year') : (ch >= 0 ? '+' : '') + Math.round(ch) + '% vs same time last year', ch == null ? '' : ch >= 0 ? 'up' : 'down');
+  kpi('GP ' + yLabel, gpRows.length ? money(gp) : '—', gpSales ? pct((gp / gpSales) * 100) + ' GP' : '');
+  box.append(k);
+  const yOrds = ords.filter((o) => fiscal(o.d.slice(0, 7)).startYear === fy);
+  const last = ords.reduce((m, o) => (o.d > m ? o.d : m), '');
+  const lines = [];
+  if (yOrds.length) lines.push(plural(yOrds.length, 'order') + ' this year · ' + money(sum(yOrds, 'sale') / yOrds.length) + ' average');
+  if (last) lines.push('Last order ' + dayLabel(last, true) + ' (' + ageText(daysSince(last)).toLowerCase() + ')');
+  if (l12.length) lines.push('Last 12 months: ' + money(sum(l12, 'sales')) + ' sales' + (l12.some((r) => r.gp != null) ? ', ' + money(sum(l12.filter((r) => r.gp != null), 'gp')) + ' GP' : ''));
+  if (qs.length) lines.push(plural(qs.length, 'open quote') + ' worth ' + money(sum(qs, 'amount')));
+  if (lines.length) { const ul = el('ul', 'acct-stats'); ul.append(...lines.map((t) => el('li', null, t))); box.append(ul); }
+}
 
 // Read-only look at one sale (v24). Edit opens the form.
 let svId = null;
