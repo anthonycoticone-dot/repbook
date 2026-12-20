@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 25, date: '2026-12-20', items: ['RepBook 1.0, the first version for testers. Everything from the test builds is in: accounts and prospects, sales, quotes, commission with your own plan, follow-ups and reminders, Talk To Type, spreadsheet import and export, backups and the app tour', 'Version numbers now go 1.0, 1.1, 1.2 and so on, and the list below groups updates by day'] },
   { v: 24, date: '2026-12-20', items: ['Tapping a sale now shows it first: customer, what you sold, the sale and the GP. Tap Edit to change it', 'Commission tables fit a phone: fewer columns on a narrow screen (turn the phone sideways to see them all), and long tables show the first few rows with a Show All button'] },
   { v: 23, date: '2026-12-20', items: ['The app tour now opens each part of Settings and explains it: commission plan, target, follow-ups and reminders, product types, colours and your data'] },
   { v: 22, date: '2026-12-20', items: ['Fixed: on a brand-new phone with nothing saved yet, Settings and the other tabs came up empty'] },
@@ -31,7 +32,10 @@ const VERSIONS = [
   { v: 2, date: '2026-12-16', items: ['Expected vs paid commission', 'Monthly target and quarters', 'Follow-ups and call history', 'Sales by account with Dropping flag'] },
   { v: 1, date: '2026-12-16', items: ['Accounts and prospects', 'Commission tracker with GP % steps', 'Backup, restore and sample data'] }
 ];
-const APP_VERSION = VERSIONS[0].v;
+// Build 25 is 1.0; every 10 builds after that the first number goes up (1.9, then 2.0). Builds 1-24 were test builds.
+const RELEASE_BASE = 25;
+const verName = (v) => (v < RELEASE_BASE ? 'Test build ' + v : (1 + Math.floor((v - RELEASE_BASE) / 10)) + '.' + ((v - RELEASE_BASE) % 10));
+const APP_VERSION = verName(VERSIONS[0].v);
 const LOG_TYPES = ['call', 'visit', 'text', 'email', 'note'];
 // Main colour choices: [colour, dark text on it, name]. All readable on the dark background.
 const COLORS = {
@@ -1850,16 +1854,25 @@ function renderSettings() {
 }
 function renderVersions() {
   $('ver-now').textContent = 'You are on version ' + APP_VERSION + ', updated ' + dayLabel(VERSIONS[0].date) + '.';
-  $('ver-list').replaceChildren(...VERSIONS.map((x) => {
+  // Same day, same kind (test build or release): one entry.
+  const groups = [];
+  for (const x of VERSIONS) {
+    const g = groups[groups.length - 1];
+    const rel = x.v >= RELEASE_BASE;
+    if (g && g.date === x.date && g.rel === rel) g.list.push(x); else groups.push({ date: x.date, rel, list: [x] });
+  }
+  $('ver-list').replaceChildren(...groups.map((g) => {
     const li = el('li');
-    li.append(el('b', null, 'Version ' + x.v + ' · ' + dayLabel(x.date, true)));
+    const hi = g.list[0].v, lo = g.list[g.list.length - 1].v;
+    const name = g.rel ? 'Version ' + (hi === lo ? verName(hi) : verName(lo) + ' to ' + verName(hi)) : 'Test Builds ' + (hi === lo ? hi : lo + ' to ' + hi);
+    li.append(el('b', null, name + ' · ' + dayLabel(g.date, true)));
     const ul = el('ul');
-    ul.append(...x.items.map((t) => el('li', null, t)));
+    for (const x of g.list) ul.append(...x.items.map((t) => el('li', null, t)));
     li.append(ul);
     return li;
   }));
 }
-$('ver-tag').textContent = 'Test Version · v' + APP_VERSION;
+$('ver-tag').textContent = 'Test Version · ' + APP_VERSION;
 let draftProd = [];
 function drawProd() {
   const box = $('prates');
