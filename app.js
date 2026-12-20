@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 26, date: '2026-12-20', items: ['Boxes and tables use more of the screen on a phone, on Today, Accounts, Sales and Commission', 'When you type in a pop-up (like typing CLEAR, or a note), it moves up above the keyboard so you can always see what you are typing'] },
   { v: 25, date: '2026-12-20', items: ['RepBook 1.0, the first version for testers. Everything from the test builds is in: accounts and prospects, sales, quotes, commission with your own plan, follow-ups and reminders, Talk To Type, spreadsheet import and export, backups and the app tour', 'Version numbers now go 1.0, 1.1, 1.2 and so on, and the list below groups updates by day'] },
   { v: 24, date: '2026-12-20', items: ['Tapping a sale now shows it first: customer, what you sold, the sale and the GP. Tap Edit to change it', 'Commission tables fit a phone: fewer columns on a narrow screen (turn the phone sideways to see them all), and long tables show the first few rows with a Show All button'] },
   { v: 23, date: '2026-12-20', items: ['The app tour now opens each part of Settings and explains it: commission plan, target, follow-ups and reminders, product types, colours and your data'] },
@@ -3498,6 +3499,22 @@ $('tod-bak-no').addEventListener('click', () => {
   const d = new Date(); d.setDate(d.getDate() + 3);
   try { localStorage.setItem(BAKSNOOZE, dayStr(d)); } catch (e) { /* fine */ }
   renderBackupNudge();
+});
+// Keep pop-ups above the on-screen keyboard (v26). iPhone Safari doesn't shrink the page when the keyboard opens.
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const fitKb = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--kb', (kb > 60 ? kb : 0) + 'px');
+  };
+  vv.addEventListener('resize', fitKb);
+  vv.addEventListener('scroll', fitKb);
+  fitKb();
+}
+document.addEventListener('focusin', (e) => {
+  const t = e.target;
+  if (!t.matches || !t.matches('dialog input, dialog textarea, dialog select')) return;
+  setTimeout(() => { if (document.activeElement === t) t.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 350);
 });
 // Ask the browser to keep RepBook's data even when the phone is low on space.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => { if (!p) navigator.storage.persist(); }).catch(() => {});

@@ -1,7 +1,7 @@
 // Offline cache. Network first so testers always get the newest version; the cache is the fallback.
 // Raise CACHE with every release (same N as the ?v=N tags in index.html).
-const CACHE = 'repbook-v25';
-const FILES = ['./', 'index.html', 'style.css?v=25', 'app.js?v=25', 'guard.js?v=25', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'repbook-v26';
+const FILES = ['./', 'index.html', 'style.css?v=26', 'app.js?v=26', 'guard.js?v=26', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

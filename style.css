@@ -464,3 +464,12 @@ body { padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 96px);
   .tbl-acc .note { max-width: 170px; }
   .tbl-side { display: block; }
 }
+
+/* v26 roomier phone layout, pop-ups above the keyboard */
+dialog.sheet { margin-bottom: var(--kb, 0px); max-height: calc(92vh - var(--kb, 0px)); max-height: calc(92dvh - var(--kb, 0px)); }
+@media (max-width: 600px) {
+  main { padding: 12px 8px; }
+  .panel { padding: 14px 12px; }
+  .tbl-wrap { margin: 0 -12px; padding: 0 12px; }
+  .kpis { gap: 6px; }
+}
