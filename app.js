@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 23, date: '2026-12-20', items: ['The app tour now opens each part of Settings and explains it: commission plan, target, follow-ups and reminders, product types, colours and your data'] },
   { v: 22, date: '2026-12-20', items: ['Fixed: on a brand-new phone with nothing saved yet, Settings and the other tabs came up empty'] },
   { v: 21, date: '2026-12-20', items: ['Quotes: track what you\'ve quoted and haven\'t closed yet. Add one from the + button or an account. Sales shows your open quotes and what they\'re worth, oldest first so you know who to chase', 'A new quote can set the account\'s next follow-up. Mark a quote Won and RepBook offers to log the sale', 'Backup reminder: if you haven\'t saved a backup in two weeks, Today reminds you, because everything lives on this phone only'] },
   { v: 20, date: '2026-12-20', items: ['Monthly check-in: when a new month starts, Today shows how last month went against your target, what it paid, and asks if you want to keep or change your target', 'Follow-up reminders: Settings, Follow-Ups And Visits, Notify me when follow-ups are due. RepBook lets you know once a day, when you open it, about anything due or late', 'Add To Calendar on any follow-up puts it in your phone\'s calendar with an alert at 9 am that day, so you get reminded even with RepBook closed'] },
@@ -2935,7 +2936,7 @@ const TOURKEY = 'repbook.tour';
 const tourSeen = () => { try { return !!localStorage.getItem(TOURKEY); } catch (e) { return true; } };
 const tourMark = () => { try { localStorage.setItem(TOURKEY, 'done'); } catch (e) { /* private mode: offer again next time */ } };
 const TOUR = [
-  { view: 'today', t: 'Welcome To RepBook', p: 'Your accounts and your commission in one place. This takes about a minute. Tap Next, or Skip Tour any time.' },
+  { view: 'today', t: 'Welcome To RepBook', p: 'Your accounts and your commission in one place. This takes about two minutes. Tap Next, or Skip Tour any time.' },
   { view: 'today', sel: '#tod-month', t: 'Today: This Month So Far', p: 'How the month is going against your target, and what you have logged today. The app opens here.' },
   { view: 'today', sel: '#tod-fol > li', t: 'Follow-Ups And Visits Due', p: 'Who to call back and who is due a visit, most overdue first. Tap one to open the account.' },
   { view: 'today', sel: '#fab', t: 'One Button Logs Anything', p: 'Tap + for a new sale, a call, a visit, a note or a new account. It asks which account, with the due ones first.' },
@@ -2948,7 +2949,14 @@ const TOUR = [
   { view: 'commission', sel: '#view-commission .kpis', t: 'How You Are Doing', p: 'Latest month, change from the month before, year to date, and paid against expected.' },
   { view: 'commission', sel: '#target-box', t: 'Target And Quota', p: 'How close you are to your target, or to your quarterly or yearly quota if your plan has one.' },
   { view: 'commission', sel: '#view-commission .chart-tg', t: 'Charts', p: 'Tap the chart icon on a table to open a bar or pie chart.' },
-  { view: 'settings', sel: '#set-menu > li', t: 'Settings: Start With Your Plan', p: 'Commission Plan holds your rates, steps, bonus, quota and draw. Below it: target, follow-up timing, product types, colours, and backup, Excel export and print.' },
+  { view: 'settings', sel: '#set-menu', t: 'Settings: Tap A Row To Open It', p: 'Each row opens one part of Settings. Next, a quick look inside the ones that matter most.' },
+  { view: 'settings', grp: 'plan', sel: '#tiers', t: 'Commission Plan: Your Rates', p: 'Pick whether you are paid on GP or sales, then your rate steps, like 10% up to a 25% margin and 12% above it. Your commission everywhere in the app comes from this.' },
+  { view: 'settings', grp: 'plan', sel: '#set-qper', up: '.field', t: 'Quota, Bonus And Draw', p: 'Further down the plan: a monthly, quarterly or yearly quota, a bonus for hitting it, base pay, a draw, and special rates for certain products or accounts. Skip anything your plan doesn\'t have.' },
+  { view: 'settings', grp: 'target', sel: '#set-target', up: '.field', t: 'Your Monthly Target', p: 'This drives the progress bars on Today and Commission, and the monthly check-in. Here you also set when your year starts and CAD or USD.' },
+  { view: 'settings', grp: 'follow', sel: '#set-flag-c', up: 'label', t: 'Follow-Ups, Visits And Reminders', p: 'Choose how long before an account is flagged for no contact, how often each one needs a visit, and turn on reminders for follow-ups that are due.' },
+  { view: 'settings', grp: 'products', sel: '#cat-list', t: 'Product Types', p: 'The list you pick from when you log a sale. Rename, add or remove groups and products so it matches what you sell.' },
+  { view: 'settings', grp: 'look', sel: '#set-colors', t: 'Customize And Colour', p: 'Pick the main colour, and hide what you don\'t use, like the Call, Text and Email buttons or the Sales tab.' },
+  { view: 'settings', grp: 'data', sel: '#d-export', up: '.row-btns', t: 'Your Data: Back It Up', p: 'Everything lives on this phone only. Save a backup now and then. This is also where you restore a backup, import accounts from a spreadsheet, export to Excel or print a report.' },
   { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. You can take this tour again from Settings any time.' }
 ];
 let tourI = -1, tourEls = null, tourTarget = null, tourPrev = null;
@@ -2998,8 +3006,12 @@ function tourGo(i) {
   tourI = i;
   const s = TOUR[i];
   if ($('view-' + s.view).hidden) show(s.view);
-  if (s.view === 'settings' && setGrp) { setGrp = null; renderSetMenu(); }
-  const tg = s.sel ? document.querySelector(s.sel) : null;
+  if (s.view === 'settings') {
+    const want = s.grp || null;
+    if (setGrp !== want) { if (want) openGrp(want); else { setGrp = null; renderSetMenu(); } }
+  }
+  let tg = s.sel ? document.querySelector(s.sel) : null;
+  if (tg && s.up) tg = tg.closest(s.up) || tg;
   tourTarget = tg && tg.getClientRects().length ? tg : null;
   if (!tourTarget) window.scrollTo(0, 0);
   else if (getComputedStyle(tourTarget).position !== 'fixed') tourTarget.scrollIntoView({ block: 'center' });
