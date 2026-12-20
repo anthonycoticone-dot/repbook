@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 22, date: '2026-12-20', items: ['Fixed: on a brand-new phone with nothing saved yet, Settings and the other tabs came up empty'] },
   { v: 21, date: '2026-12-20', items: ['Quotes: track what you\'ve quoted and haven\'t closed yet. Add one from the + button or an account. Sales shows your open quotes and what they\'re worth, oldest first so you know who to chase', 'A new quote can set the account\'s next follow-up. Mark a quote Won and RepBook offers to log the sale', 'Backup reminder: if you haven\'t saved a backup in two weeks, Today reminds you, because everything lives on this phone only'] },
   { v: 20, date: '2026-12-20', items: ['Monthly check-in: when a new month starts, Today shows how last month went against your target, what it paid, and asks if you want to keep or change your target', 'Follow-up reminders: Settings, Follow-Ups And Visits, Notify me when follow-ups are due. RepBook lets you know once a day, when you open it, about anything due or late', 'Add To Calendar on any follow-up puts it in your phone\'s calendar with an alert at 9 am that day, so you get reminded even with RepBook closed'] },
   { v: 19, date: '2026-12-20', items: ['Import accounts from a spreadsheet: Settings, Your Data, Import From A Spreadsheet. Works with a CSV or Excel file exported from Salesforce, HubSpot, Excel or Google Sheets', 'RepBook matches the columns for you (company, contact, phone, email, address and more) and shows what will be added before anything changes. Companies you already have are skipped, and extra contacts at the same company go into its notes'] },
@@ -98,7 +99,7 @@ function cleanLog(list) {
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
 function clean(d) {
-  const out = { version: 3, accounts: [], months: [], orders: [], quotes: [], settings: { ...DEF_SETTINGS, tiers: DEF_SETTINGS.tiers.map((t) => ({ ...t })), catalog: starterCatalog() } };
+  const out = { version: 3, accounts: [], months: [], orders: [], quotes: [], settings: { ...DEF_SETTINGS, tiers: DEF_SETTINGS.tiers.map((t) => ({ ...t })), prodRates: [], catalog: starterCatalog() } };
   if (!d || typeof d !== 'object') return out;
   if (Array.isArray(d.accounts)) {
     out.accounts = d.accounts.slice(0, 5000).filter((a) => a && typeof a === 'object').map((a) => ({
