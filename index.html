@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0E1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RepBook">
+<meta name="description" content="Track your accounts and your commission in one place. Built by a sales rep, for sales reps.">
+<title>RepBook · Accounts And Commission</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css?v=21">
+<script src="guard.js?v=21"></script>
+<script src="app.js?v=21" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><b>RepBook</b></div>
+  <span class="tag" id="ver-tag">Test Version</span>
+</header>
+
+<main>
+  <!-- Today -->
+  <section id="view-today" class="view" aria-labelledby="h-tod">
+    <div class="view-head">
+      <div><h1 id="h-tod">Today</h1><p id="tod-date" class="tod-date"></p></div>
+    </div>
+    <div id="tour-hi" class="panel tour-hi" hidden>
+      <p><b>New To RepBook?</b> A one-minute tour shows you around.</p>
+      <div class="row-btns"><button type="button" class="btn primary" id="tour-hi-go">Take The Tour</button><button type="button" class="btn" id="tour-hi-no">No Thanks</button></div>
+    </div>
+    <div id="tod-bak" class="panel tod-bak" hidden>
+      <h2>Back Up Your Book</h2>
+      <p><span id="tod-bak-t"></span> Everything lives on this phone only. If it's lost or reset, a backup is the only way to get your accounts back.</p>
+      <div class="row-btns">
+        <button type="button" class="btn" id="tod-bak-no">Remind Me Later</button>
+        <button type="button" class="btn primary" id="tod-bak-go">Save Backup Now</button>
+      </div>
+    </div>
+    <div id="tod-check" class="panel tod-check" hidden></div>
+    <div id="tod-month" class="panel"></div>
+    <p id="tod-done" class="sum-note"></p>
+    <div id="tod-fol-wrap">
+      <h2 class="sub-h">Follow-Ups Due</h2>
+      <ul id="tod-fol" class="cards"></ul>
+    </div>
+    <div id="tod-vis-wrap">
+      <div class="tod-h"><h2 class="sub-h">Visits Due</h2><button type="button" class="link" id="tod-vis-all" hidden>See All</button></div>
+      <ul id="tod-vis" class="cards"></ul>
+    </div>
+    <div id="tod-soon-wrap">
+      <h2 class="sub-h">Coming Up This Week</h2>
+      <ul id="tod-soon" class="cards"></ul>
+    </div>
+    <div id="tod-empty" class="empty" hidden></div>
+  </section>
+
+  <!-- Accounts -->
+  <section id="view-accounts" class="view" aria-labelledby="h-acc" hidden>
+    <div class="view-head">
+      <h1 id="h-acc">Accounts</h1>
+    </div>
+    <div class="seg" role="group" aria-label="Show">
+      <button type="button" class="seg-b on" data-kind="Account" aria-pressed="true">Accounts <span class="count" id="cnt-acc">0</span></button>
+      <button type="button" class="seg-b" data-kind="Prospect" aria-pressed="false">Prospects <span class="count" id="cnt-pro">0</span></button>
+      <button type="button" class="seg-b" data-kind="Follow" aria-pressed="false">Follow-Ups <span class="count" id="cnt-fol">0</span></button>
+    </div>
+    <div class="tools" id="acc-tools">
+      <input id="acc-search" class="search" type="search" placeholder="Search accounts" maxlength="80" aria-label="Search accounts">
+      <select id="acc-sort" class="sort" aria-label="Sort accounts by">
+        <option value="contact">Last Contact</option>
+        <option value="visit">Visit Due</option>
+        <option value="value">Biggest</option>
+        <option value="name">A–Z</option>
+      </select>
+    </div>
+    <div id="acc-sum" class="sum-box"></div>
+    <p id="acc-sum-note" class="sum-note"></p>
+    <ul id="acc-list" class="cards"></ul>
+    <div id="acc-empty" class="empty" hidden></div>
+  </section>
+
+  <!-- Sales -->
+  <section id="view-sales" class="view" aria-labelledby="h-sal" hidden>
+    <div class="view-head">
+      <h1 id="h-sal">Sales</h1>
+    </div>
+    <div id="qt-wrap" class="panel qt-wrap" hidden>
+      <div class="panel-h"><h2>Open Quotes</h2><span id="qt-total" class="qt-total"></span></div>
+      <ul id="qt-list" class="cards"></ul>
+      <button type="button" class="link qt-more" id="qt-more"></button>
+      <ul id="qt-closed" class="cards" hidden></ul>
+    </div>
+    <div class="tools">
+      <input id="ord-search" class="search" type="search" placeholder="Search sales" maxlength="80" aria-label="Search sales">
+      <select id="ord-month" class="sort" aria-label="Month"></select>
+    </div>
+    <div class="kpis two-only">
+      <div class="kpi"><small>Sales</small><b id="o-sales">—</b><span id="o-sales-s"></span></div>
+      <div class="kpi"><small>GP</small><b id="o-gp">—</b><span id="o-gp-s"></span></div>
+    </div>
+    <ul id="ord-list" class="cards"></ul>
+    <div id="ord-empty" class="empty" hidden></div>
+  </section>
+
+  <!-- Commission -->
+  <section id="view-commission" class="view" aria-labelledby="h-com" hidden>
+    <div class="view-head">
+      <h1 id="h-com">Commission</h1>
+      <button class="btn primary" id="mon-add" type="button">+ Add Month</button>
+    </div>
+    <p class="sum"><span id="plan-line"></span> <button type="button" class="link" id="plan-go">Change Plan</button></p>
+    <p class="sum" id="draw-line" hidden></p>
+    <div class="kpis">
+      <div class="kpi"><small>Latest Month</small><b id="k-latest">—</b><span id="k-latest-s"></span></div>
+      <div class="kpi"><small>Vs Month Before</small><b id="k-change">—</b><span id="k-change-s"></span></div>
+      <div class="kpi"><small>Year To Date</small><b id="k-ytd">—</b><span id="k-ytd-s"></span></div>
+      <div class="kpi"><small>Paid Vs Expected</small><b id="k-gap">—</b><span id="k-gap-s"></span></div>
+    </div>
+
+    <div class="panel">
+      <h2>Target</h2>
+      <div id="target-box"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h"><h2>By Quarter</h2><button type="button" class="chart-tg" data-chart="quarter" aria-expanded="false" aria-controls="cb-quarter" title="Show Quarter Chart"><span class="ico ico-chart" aria-hidden="true"></span><span class="vh">Show Quarter Chart</span></button></div>
+      <div class="chart-box" id="cb-quarter" hidden>
+        <h3 class="sub-h">Commission By Quarter</h3>
+        <div id="q-chart" class="chart" role="img" aria-label="Commission by quarter"></div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Quarter</th><th class="num">Sales</th><th class="num">GP</th><th class="num">GP %</th><th class="num">Commission</th><th class="num">Vs Target</th></tr></thead>
+          <tbody id="q-rows"></tbody>
+        </table>
+      </div>
+      <div id="q-empty" class="empty" hidden>Quarters show up once you add a month.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h"><h2>By Month</h2><button type="button" class="chart-tg" data-chart="month" aria-expanded="false" aria-controls="cb-month" title="Show Month Chart"><span class="ico ico-chart" aria-hidden="true"></span><span class="vh">Show Month Chart</span></button></div>
+      <div class="chart-box" id="cb-month" hidden>
+        <h3 class="sub-h">Commission, Last 12 Months</h3>
+        <div id="chart" class="chart" role="img" aria-label="Commission by month"></div>
+      </div>
+      <p class="hint">Expected is what your plan says you earned. Paid is what actually hit your cheque. Tap a month to edit it.</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Month</th><th class="num">Sales</th><th class="num">GP</th><th class="num">GP %</th><th class="num">Expected</th><th class="num">Paid</th><th class="num">Diff</th><th class="num">Change</th></tr></thead>
+          <tbody id="mon-rows"></tbody>
+        </table>
+      </div>
+      <div id="mon-empty" class="empty" hidden>No months yet. Tap + Add Month and enter your sales and GP. Your expected commission works itself out from your plan.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">
+        <h2>By Account</h2>
+        <div class="ph-btns"><button type="button" class="btn" id="as-open">Enter Sales</button><button type="button" class="chart-tg" data-chart="account" aria-expanded="false" aria-controls="cb-account" title="Show Account Chart"><span class="ico ico-chart" aria-hidden="true"></span><span class="vh">Show Account Chart</span></button></div>
+      </div>
+      <div class="chart-box" id="cb-account" hidden>
+        <h3 class="sub-h">Share Of Your GP, Last 12 Months</h3>
+        <div id="a-chart" class="donut-wrap"></div>
+      </div>
+      <p class="hint" id="as-cover"></p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Account</th><th class="num">12-Mo GP</th><th class="num">Last 3 Mo</th><th class="num">3 Mo Before</th><th class="num">Trend</th></tr></thead>
+          <tbody id="as-rows"></tbody>
+        </table>
+      </div>
+      <div id="as-empty" class="empty" hidden>Add sales and GP by account to see who drives your commission and who is dropping off.</div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" class="view" aria-labelledby="h-set" hidden>
+    <div class="view-head" id="set-head"><h1 id="h-set">Settings</h1></div>
+    <button type="button" class="link set-back" id="set-back" hidden>‹ Settings</button>
+    <ul id="set-menu" class="set-menu" aria-label="Settings"></ul>
+
+    <div class="panel" data-grp="plan" hidden>
+      <h2>Commission Plan</h2>
+      <p class="hint">How you get paid. One step is a flat rate. Add steps if your rate goes up with your GP % or once you pass a dollar amount.</p>
+      <label class="field"><span>Paid On</span>
+        <select id="set-basis"><option value="gp">Gross Profit (GP)</option><option value="sales">Sales</option></select>
+      </label>
+      <label class="field"><span>Rate Goes Up With</span>
+        <select id="set-stepby"><option value="gpPct">My GP %</option><option value="amount">My Monthly Total (Dollar Steps)</option></select>
+      </label>
+      <label class="field" id="set-stepmode-f"><span>How Dollar Steps Work</span>
+        <select id="set-stepmode"><option value="above">Rate Applies Above Each Step</option><option value="whole">Top Rate On The Whole Month</option></select>
+      </label>
+      <p class="hint" id="step-eg"></p>
+      <div class="tier-head"><span id="tier-from-h">When GP % Is At Least</span><span>Rate %</span><span></span></div>
+      <div id="tiers"></div>
+      <div class="row-btns">
+        <button type="button" class="btn" id="tier-add">+ Add Step</button>
+      </div>
+      <h3 class="sub-h">Extras (Optional)</h3>
+      <p class="hint">Leave blank if your plan doesn't have them.</p>
+      <label class="field"><span>Bonus Is Based On</span>
+        <select id="set-qper"><option value="month">My Monthly Target</option><option value="quarter">A Quarterly Quota</option><option value="year">A Yearly Quota</option></select>
+      </label>
+      <label class="field" id="set-quota-f"><span id="set-quota-l">Quarterly Quota ($)</span><input id="set-quota" inputmode="decimal" maxlength="15"></label>
+      <p class="hint" id="set-quota-h"></p>
+      <label class="field"><span id="set-bonus-l">Bonus When I Hit It ($)</span><input id="set-bonus" inputmode="decimal" maxlength="12" placeholder="e.g. 500"></label>
+      <label class="field"><span id="set-accel-l">Extra Rate On Everything Above Target (%)</span><input id="set-accel" inputmode="decimal" maxlength="6" placeholder="e.g. 2"></label>
+      <label class="field"><span>Base Pay Per Month ($)</span><input id="set-base" inputmode="decimal" maxlength="12" placeholder="e.g. 4000"></label>
+      <label class="field"><span>Draw Per Month ($)</span><input id="set-draw" inputmode="decimal" maxlength="12" placeholder="e.g. 3000"></label>
+      <label class="field" id="set-drawtype-f"><span>Draw Type</span>
+        <select id="set-drawtype"><option value="rec">Recoverable (Paid Back Later)</option><option value="non">Guaranteed (Never Paid Back)</option></select>
+      </label>
+      <p class="hint" id="set-draw-h"></p>
+      <h3 class="sub-h">Special Rates By Product Or Group</h3>
+      <p class="hint">If some products pay a different rate. Type a product (e.g. Lighting) or a whole group from Product Types (e.g. HVAC). Matches the product on each sale in the Sales tab; a product rate wins over its group's. A special rate on an account wins over both. Set account rates in Edit on each account.</p>
+      <div class="tier-head" id="prate-head"><span>Product</span><span>Rate %</span><span></span></div>
+      <div id="prates"></div>
+      <datalist id="prate-list"></datalist>
+      <div class="row-btns"><button type="button" class="btn" id="prate-add">+ Add Product Rate</button></div>
+      <div class="row-btns"><button type="button" class="btn primary" id="plan-save">Save Plan</button></div>
+      <p id="plan-msg" class="msg" role="status"></p>
+    </div>
+
+    <div class="panel" data-grp="target" hidden>
+      <h2>Target, Year And Currency</h2>
+      <label class="field"><span id="set-target-l">Monthly Target (GP)</span>
+        <input id="set-target" inputmode="decimal" maxlength="15" placeholder="e.g. 25000">
+      </label>
+      <label class="field"><span>Your Year Starts In</span>
+        <select id="set-fy"></select>
+      </label>
+      <p class="hint">Quarters and year to date follow this. Most plans start in January.</p>
+      <label class="field"><span>Currency</span>
+        <select id="set-cur"><option value="CAD">CAD</option><option value="USD">USD</option></select>
+      </label>
+    </div>
+
+    <div class="panel" data-grp="follow" hidden>
+      <h2>Follow-Ups And Visits</h2>
+      <label class="check"><input type="checkbox" id="set-flag-c"><span>Flag accounts I haven't contacted in a while</span></label>
+      <label class="field" id="set-stale-f"><span>After this many days</span>
+        <input id="set-stale" type="number" min="1" max="365" inputmode="numeric">
+      </label>
+      <label class="check"><input type="checkbox" id="set-flag-v"><span>Track visits and flag when one is due</span></label>
+      <label class="field" id="set-visit-f"><span>Visit due after this many days (each account can change it)</span>
+        <input id="set-visit" type="number" min="1" max="365" inputmode="numeric">
+      </label>
+      <h3 class="sub-h">Reminders</h3>
+      <label class="check"><input type="checkbox" id="set-notify"><span>Notify me when follow-ups are due</span></label>
+      <p class="hint">Once a day, when you open RepBook, it lets you know about follow-ups that are due or late. It can't wake a closed phone yet. For an alert at a set time, open an account and tap Add To Calendar on its follow-up. On iPhone, add RepBook to your Home Screen first (Share, then Add To Home Screen).</p>
+      <p id="set-notify-msg" class="msg" role="status"></p>
+    </div>
+
+    <div class="panel" data-grp="products" hidden>
+      <h2>Product Types</h2>
+      <p class="hint">What you pick from when you log a sale. Group them however you sell: by trade, product line or brand. It starts with electrical, plumbing and HVAC. Change anything; sales you already logged keep their product.</p>
+      <div id="cat-list"></div>
+      <div class="row-btns">
+        <button type="button" class="btn" id="cat-add">+ Add Group</button>
+        <button type="button" class="btn" id="cat-reset">Restore Starter List</button>
+      </div>
+      <p id="cat-msg" class="msg" role="status"></p>
+    </div>
+
+    <div class="panel" data-grp="data" hidden>
+      <h2>Your Data</h2>
+      <p class="hint">Everything stays on this device. Nothing is sent anywhere, and there's no account to sign up for. Save a backup now and then, and use it to move to a new phone.</p>
+      <div class="row-btns">
+        <button type="button" class="btn" id="d-export">Save Backup</button>
+        <label class="btn" for="d-import">Restore Backup</label>
+        <input type="file" id="d-import" accept="application/json,.json" class="vh">
+      </div>
+      <div class="row-btns">
+        <button type="button" class="btn" id="d-sample">Load Sample Data</button>
+      </div>
+      <h3 class="sub-h">Import From A Spreadsheet</h3>
+      <p class="hint">Bring in accounts from Salesforce, HubSpot, Excel or Google Sheets. Export your accounts or contacts as a CSV or Excel file, then pick it here. You'll see how the columns match before anything is added. Check your company's rules before moving customer data.</p>
+      <div class="row-btns">
+        <label class="btn" for="d-imp">Import From A Spreadsheet</label>
+        <input type="file" id="d-imp" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="vh">
+      </div>
+      <h3 class="sub-h">Start Fresh</h3>
+      <p class="hint">Clear Accounts And Sales removes every account, prospect, sale and month but keeps your plan, product types and colour. Erase Everything also resets your settings.</p>
+      <div class="row-btns">
+        <button type="button" class="btn danger" id="d-clear">Clear Accounts And Sales</button>
+        <button type="button" class="btn danger" id="d-erase">Erase Everything</button>
+      </div>
+      <p id="d-msg" class="msg" role="status"></p>
+      <h3 class="sub-h">Export To Excel Or Google Sheets</h3>
+      <p class="hint">One spreadsheet with tabs for accounts, sales, commission, sales by account and your call and visit history. Opens in Excel. For Google Sheets, open sheets.google.com, then File, Import, Upload.</p>
+      <div class="row-btns"><button type="button" class="btn" id="d-xlsx">Export Spreadsheet</button></div>
+      <h3 class="sub-h">Print A Report</h3>
+      <p class="hint">Commission, sales by account, every sale logged and every call for one month or one quarter. Pick Save As PDF in the print window to keep a copy.</p>
+      <div class="two">
+        <label class="field"><span>By</span><select id="pr-kind"><option value="month">Month</option><option value="quarter">Quarter</option></select></label>
+        <label class="field"><span>Which</span><select id="pr-which"></select></label>
+      </div>
+      <div class="row-btns"><button type="button" class="btn primary" id="pr-go">Print</button></div>
+    </div>
+
+    <div class="panel" data-grp="look" hidden>
+      <h2>Customize And Colour</h2>
+      <p class="hint">Turn off what you don't use. Turning something off only hides it. Nothing is deleted, and turning it back on brings it all back.</p>
+      <label class="check"><input type="checkbox" id="set-show-contact"><span>Call, Text and Email buttons</span></label>
+      <label class="check"><input type="checkbox" id="set-show-hist"><span>Call and visit history on each account</span></label>
+      <label class="check"><input type="checkbox" id="set-show-sales"><span>Track sales (Sales tab and + Sale buttons)</span></label>
+      <h3 class="sub-h">Main Colour</h3>
+      <p class="hint">Used for buttons, charts and highlights.</p>
+      <div id="set-colors" class="swatches" role="group" aria-label="Main colour"></div>
+    </div>
+
+    <div class="panel" data-grp="about" hidden>
+      <h2>Version</h2>
+      <p id="ver-now" class="ver-now"></p>
+      <ol id="ver-list" class="ver-list"></ol>
+    </div>
+
+    <div class="panel" data-grp="about" hidden>
+      <h2>Tell Me What You Think</h2>
+      <p class="hint">This is an early test. What's missing, what's annoying, and would you pay $5 a month for it? Tell the rep who sent it to you.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button type="button" data-view="today" class="on" aria-current="page"><span class="ico ico-tod" aria-hidden="true"></span>Today</button>
+  <button type="button" data-view="accounts"><span class="ico ico-acc" aria-hidden="true"></span>Accounts</button>
+  <button type="button" data-view="sales"><span class="ico ico-sal" aria-hidden="true"></span>Sales</button>
+  <button type="button" data-view="commission"><span class="ico ico-com" aria-hidden="true"></span>Commission</button>
+  <button type="button" data-view="settings"><span class="ico ico-set" aria-hidden="true"></span>Settings</button>
+</nav>
+
+<!-- One button for logging anything -->
+<button type="button" id="fab" class="fab" aria-label="Log Something" aria-haspopup="dialog"><span aria-hidden="true"></span></button>
+<dialog id="dlg-quick" class="sheet" aria-labelledby="q-h">
+  <div class="sheet-h"><h2 id="q-h">Log Something</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+  <div id="q-types" class="q-grid">
+    <button type="button" class="q-b q-main" data-q="sale"><b>New Sale</b><small>An order from a customer</small></button>
+    <button type="button" class="q-b" data-q="call"><b>Log A Call</b><small>How it went, next follow-up</small></button>
+    <button type="button" class="q-b" data-q="visit"><b>Log A Visit</b><small>Clears the Visit Due flag</small></button>
+    <button type="button" class="q-b" data-q="note"><b>Add A Note</b><small>Anything worth remembering</small></button>
+    <button type="button" class="q-b" data-q="quote"><b>New Quote</b><small>Track it until it closes</small></button>
+    <button type="button" class="q-b" data-q="account"><b>New Account</b><small>Or a prospect</small></button>
+  </div>
+  <div id="q-acct" hidden>
+    <p class="hint" id="q-acct-h">Which account?</p>
+    <input id="q-search" class="search q-search" type="search" placeholder="Search your accounts" maxlength="80" autocomplete="off" aria-label="Search your accounts">
+    <ul id="q-results" class="results q-results"></ul>
+    <div class="row-btns"><button type="button" class="btn" id="q-back">Back</button></div>
+  </div>
+</dialog>
+
+<!-- Account details -->
+<dialog id="dlg-view" class="sheet" aria-labelledby="v-name">
+  <div class="sheet-h">
+    <div><h2 id="v-name"></h2><span id="v-kind" class="pill"></span></div>
+    <button type="button" class="x" data-close aria-label="Close">×</button>
+  </div>
+  <div id="v-next" class="next-box" hidden></div>
+  <div class="row-btns" id="v-contact-row">
+    <a id="v-call" class="btn">Call</a>
+    <a id="v-text" class="btn">Text</a>
+    <a id="v-mail" class="btn">Email</a>
+  </div>
+  <div class="row-btns">
+    <button type="button" id="v-log" class="btn">Log A Call</button>
+    <button type="button" id="v-visit" class="btn">Log A Visit</button>
+    <button type="button" id="v-quote" class="btn">+ Quote</button>
+    <button type="button" id="v-sale" class="btn primary">+ Add Sale</button>
+  </div>
+  <dl id="v-fields" class="fields"></dl>
+  <div id="v-sales-wrap" hidden>
+    <h3 class="sub-h">Sales By Month (Last 6)</h3>
+    <table class="tbl mini"><thead><tr><th>Month</th><th class="num">Sales</th><th class="num">GP</th></tr></thead><tbody id="v-sales"></tbody></table>
+  </div>
+  <div id="v-quotes-wrap" hidden>
+    <h3 class="sub-h">Quotes</h3>
+    <ul id="v-quotes" class="cards"></ul>
+  </div>
+  <div id="v-orders-wrap" hidden>
+    <h3 class="sub-h">Recent Sales</h3>
+    <ul id="v-orders" class="cards"></ul>
+  </div>
+  <div id="v-hist-wrap">
+    <h3 class="sub-h">History</h3>
+    <ul id="v-hist" class="hist"></ul>
+  </div>
+  <div class="row-btns">
+    <button type="button" id="v-edit" class="btn">Edit</button>
+    <button type="button" id="v-del" class="btn danger">Delete</button>
+  </div>
+</dialog>
+
+<!-- Log a call -->
+<dialog id="dlg-log" class="sheet" aria-labelledby="f-log-h">
+  <form id="f-log" novalidate>
+    <div class="sheet-h"><h2 id="f-log-h">Log A Call</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <div class="two">
+      <label class="field"><span>Type</span><select name="type"><option value="call">Call</option><option value="visit">Visit</option><option value="text">Text</option><option value="email">Email</option><option value="note">Note</option></select></label>
+      <label class="field"><span>Date</span><input name="d" type="date" required></label>
+    </div>
+    <label class="field"><span>What Happened</span><textarea name="note" rows="3" maxlength="500" placeholder="e.g. Quoted the lighting package, wants it by Friday"></textarea></label>
+    <div class="two">
+      <label class="field"><span>Next Follow-Up</span><input name="next" type="date"></label>
+      <label class="field"><span>As A</span><select name="nextType"><option value="call">Call</option><option value="visit">Visit</option></select></label>
+    </div>
+    <label class="field"><span>About</span><input name="nextNote" maxlength="200" autocomplete="off" placeholder="e.g. Chase the quote"></label>
+    <p class="hint">Leave Next Follow-Up blank if there isn't one.</p>
+    <p class="msg err" id="f-log-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Account form -->
+<dialog id="dlg-acc" class="sheet" aria-labelledby="f-acc-h">
+  <form id="f-acc" novalidate>
+    <div class="sheet-h"><h2 id="f-acc-h">Add Account</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <label class="field"><span>Type</span>
+      <select name="kind"><option value="Account">My Account</option><option value="Prospect">Prospect</option></select>
+    </label>
+    <label class="field"><span>Company Name *</span><input name="name" maxlength="120" required autocomplete="off"></label>
+    <label class="field"><span>Main Contact</span><input name="contact" maxlength="120" autocomplete="off"></label>
+    <div class="two">
+      <label class="field"><span>Phone</span><input name="phone" type="tel" maxlength="40" autocomplete="off"></label>
+      <label class="field"><span>Email</span><input name="email" type="email" maxlength="120" autocomplete="off"></label>
+    </div>
+    <label class="field"><span>Address</span><textarea name="address" rows="2" maxlength="200" autocomplete="off" placeholder="e.g. 120 King St W, Toronto, ON"></textarea></label>
+    <label class="field"><span>What They Do</span><textarea name="what" rows="2" maxlength="400" placeholder="e.g. Commercial HVAC contractor, 20 techs"></textarea></label>
+    <label class="field"><span>What They Buy</span><textarea name="buys" rows="2" maxlength="400" placeholder="e.g. Wire, breakers, lighting"></textarea></label>
+    <label class="field"><span>Competitor Supplier</span><input name="supplier" maxlength="120" autocomplete="off"></label>
+    <div class="two">
+      <label class="field"><span>Last Contacted</span><input name="last" type="date"></label>
+      <label class="field"><span>Next Follow-Up</span><input name="next" type="date"></label>
+    </div>
+    <div class="two">
+      <label class="field"><span>Follow-Up Is A</span><select name="nextType"><option value="call">Call</option><option value="visit">Visit</option></select></label>
+      <label class="field"><span>Visit Every (Days)</span><input name="visitEvery" inputmode="numeric" maxlength="3" placeholder="Default"></label>
+    </div>
+    <label class="field"><span>Follow-Up About</span><input name="nextNote" maxlength="200" autocomplete="off"></label>
+    <div class="two">
+      <label class="field"><span>Special Rate (%)</span><input name="rate" inputmode="decimal" maxlength="6" placeholder="Normal plan"></label>
+      <label class="field"><span>Special Rate Until</span><input name="rateUntil" type="month"></label>
+    </div>
+    <p class="hint">Only if this account pays a different rate, like a new account or a house account. Leave Until blank if it never ends. Counts sales logged on the Sales tab.</p>
+    <label class="field"><span>Notes</span><textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+    <p class="msg err" id="f-acc-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Month form -->
+<dialog id="dlg-mon" class="sheet" aria-labelledby="f-mon-h">
+  <form id="f-mon" novalidate>
+    <div class="sheet-h"><h2 id="f-mon-h">Add Month</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <label class="field"><span>Month *</span><input name="month" type="month" required></label>
+    <div class="two">
+      <label class="field"><span>Sales</span><input name="sales" inputmode="decimal" maxlength="15" placeholder="0"></label>
+      <label class="field"><span>Gross Profit (GP)</span><input name="gp" inputmode="decimal" maxlength="15" placeholder="0"></label>
+    </div>
+    <p class="preview" id="f-mon-prev"></p>
+    <p class="hint" id="f-mon-ord"></p>
+    <div class="row-btns" id="f-mon-use-row" hidden><button type="button" class="btn" id="f-mon-use">Use Sales Tab Totals</button></div>
+    <label class="field"><span>Bonus Or Spiff This Month (Optional)</span><input name="bonus" inputmode="decimal" maxlength="15" placeholder="0"></label>
+    <label class="field"><span>Commission Actually Paid, Bonuses Included (Leave Blank Until You're Paid)</span><input name="paid" inputmode="decimal" maxlength="15"></label>
+    <p class="preview" id="f-mon-gap"></p>
+    <label class="field"><span>Notes</span><input name="notes" maxlength="500" autocomplete="off" placeholder="e.g. Big order from Northline"></label>
+    <p class="msg err" id="f-mon-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn danger" id="f-mon-del" hidden>Delete</button>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- In-app question box (v17) -->
+<dialog id="dlg-ask" class="sheet ask" aria-labelledby="ask-t">
+  <form id="f-ask" novalidate>
+    <p id="ask-t" class="ask-t"></p>
+    <label class="field" id="ask-f" hidden><span id="ask-l"></span><input id="ask-in" maxlength="60" autocomplete="off"></label>
+    <div class="row-btns end">
+      <button type="button" class="btn" id="ask-no">Cancel</button>
+      <button type="submit" class="btn primary" id="ask-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Quick target edit (v16) -->
+<!-- Import accounts from a spreadsheet -->
+<dialog id="dlg-imp" class="sheet" aria-labelledby="f-imp-h">
+  <form id="f-imp" novalidate>
+    <div class="sheet-h"><h2 id="f-imp-h">Import Accounts</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <p class="hint" id="imp-file"></p>
+    <div class="two">
+      <label class="field"><span>Add Them As</span><select name="kind"><option value="Account">Accounts</option><option value="Prospect">Prospects</option></select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="skip" checked><span>Skip companies I already have</span></label>
+    <h3 class="sub-h">Which Column Is Which</h3>
+    <p class="hint">RepBook guessed these from your column names. Change any that are wrong.</p>
+    <div id="imp-map" class="imp-map"></div>
+    <h3 class="sub-h">What Will Be Added</h3>
+    <p id="imp-sum" class="imp-sum" role="status"></p>
+    <ul id="imp-sample" class="imp-sample"></ul>
+    <p class="msg err" id="imp-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary" id="imp-go">Import</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Quote -->
+<dialog id="dlg-qt" class="sheet" aria-labelledby="f-qt-h">
+  <form id="f-qt" novalidate>
+    <div class="sheet-h"><h2 id="f-qt-h">New Quote</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <p class="hint" id="f-qt-acct"></p>
+    <label class="field"><span>What It's For</span><input name="what" maxlength="200" autocomplete="off" placeholder="e.g. Rooftop units, 3 x 10 ton"></label>
+    <div class="two">
+      <label class="field"><span>Amount</span><input name="amount" inputmode="decimal" maxlength="15" placeholder="e.g. 12500"></label>
+      <label class="field"><span>Date Quoted</span><input name="d" type="date"></label>
+    </div>
+    <label class="field"><span>Status</span><select name="stage"><option value="open">Open, waiting to hear back</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
+    <label class="field" id="f-qt-fu"><span>Follow Up On (becomes the account's next follow-up unless one is already sooner; clear it to skip)</span><input name="fu" type="date"></label>
+    <label class="field"><span>Notes</span><textarea name="note" rows="2" maxlength="500" placeholder="e.g. Competing with Wolseley, decision by month end"></textarea></label>
+    <p class="msg err" id="f-qt-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn danger" id="f-qt-del" hidden>Delete</button>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-tgt" class="sheet" aria-labelledby="f-tgt-h">
+  <form id="f-tgt" novalidate>
+    <div class="sheet-h"><h2 id="f-tgt-h">Monthly Target</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <label class="field"><span id="f-tgt-l">Monthly Target (GP)</span><input name="target" inputmode="decimal" maxlength="15" placeholder="e.g. 25000"></label>
+    <p class="hint">Leave blank for no target. Quarterly or yearly quotas are in Settings, Commission Plan.</p>
+    <p class="msg err" id="f-tgt-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn" id="f-tgt-clear">No Target</button>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Account sales for a month -->
+<dialog id="dlg-as" class="sheet" aria-labelledby="f-as-h">
+  <form id="f-as" novalidate>
+    <div class="sheet-h"><h2 id="f-as-h">Account Sales</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <label class="field"><span>Month</span><input name="month" type="month" required></label>
+    <p class="hint">Sales and GP for each account this month. Leave a row blank to use what you logged in the Sales tab (shown in grey). A number you type here replaces it.</p>
+    <div class="as-head"><span>Account</span><span>Sales</span><span>GP</span></div>
+    <div id="as-list"></div>
+    <p class="preview" id="f-as-tot"></p>
+    <p class="msg err" id="f-as-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+<!-- Sale (order) form -->
+<dialog id="dlg-ord" class="sheet" aria-labelledby="f-ord-h">
+  <form id="f-ord" novalidate>
+    <div class="sheet-h"><h2 id="f-ord-h">New Sale</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <div class="field"><span>Customer *</span>
+      <div id="ord-picked" class="picked" hidden><b id="ord-picked-name"></b><button type="button" class="link" id="ord-change">Change</button></div>
+      <input id="ord-cust" type="search" placeholder="Search your accounts" maxlength="80" autocomplete="off" aria-label="Search for the customer">
+      <ul id="ord-results" class="results"></ul>
+    </div>
+    <div class="field"><span id="ord-prod-l">Product Type (Optional)</span>
+      <input name="product" id="ord-prod" type="search" maxlength="120" autocomplete="off" placeholder="Tap to pick, or type a new one" aria-labelledby="ord-prod-l" aria-controls="ord-prod-res">
+      <ul id="ord-prod-res" class="results prod-res" hidden></ul>
+    </div>
+    <div class="two">
+      <label class="field"><span>Total Sale *</span><input name="sale" inputmode="decimal" maxlength="15" placeholder="0"></label>
+      <label class="field"><span>GP Dollars</span><input name="gp" inputmode="decimal" maxlength="15" placeholder="0"></label>
+    </div>
+    <p class="preview" id="f-ord-prev"></p>
+    <div class="two">
+      <label class="field"><span>Date</span><input name="d" type="date" required></label>
+      <label class="field"><span>PO Or Note</span><input name="note" maxlength="200" autocomplete="off"></label>
+    </div>
+    <p class="msg err" id="f-ord-err" role="alert"></p>
+    <div class="row-btns end">
+      <button type="button" class="btn danger" id="f-ord-del" hidden>Delete</button>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<section id="print-area" class="print-area"></section>
+</body>
+</html>
