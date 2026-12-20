@@ -473,3 +473,17 @@ dialog.sheet { margin-bottom: var(--kb, 0px); max-height: calc(92vh - var(--kb, 
   .tbl-wrap { margin: 0 -12px; padding: 0 12px; }
   .kpis { gap: 6px; }
 }
+
+/* v27 phone tables never wider than the screen */
+@media (max-width: 600px) {
+  .tbl-q, .tbl-mon, .tbl-acc { table-layout: fixed; font-size: 13px; }
+  .tbl-q th, .tbl-mon th, .tbl-acc th { white-space: normal; font-size: 11px; letter-spacing: 0.02em; }
+  .tbl-q td, .tbl-mon td, .tbl-acc td { overflow: hidden; text-overflow: ellipsis; }
+  .tbl-acc td:last-child, .tbl-acc td:first-child { white-space: normal; }
+  .tbl-acc th:nth-child(1) { width: 46%; } .tbl-acc th:nth-child(3) { width: 25%; } .tbl-acc th:nth-child(5) { width: 29%; }
+  .tbl-mon th:nth-child(1) { width: 30%; } .tbl-mon th:nth-child(3) { width: 23%; } .tbl-mon th:nth-child(6) { width: 24%; } .tbl-mon th:nth-child(7) { width: 23%; }
+  .tbl-q th:nth-child(1) { width: 24%; } .tbl-q th:nth-child(3) { width: 25%; } .tbl-q th:nth-child(5) { width: 28%; } .tbl-q th:nth-child(6) { width: 23%; }
+  .tbl-mon td:first-child { white-space: normal; }
+  .tbl-wrap { overflow-x: hidden; }
+  .tbl-q .note { white-space: normal; max-width: none; }
+}
