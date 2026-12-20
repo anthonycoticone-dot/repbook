@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=23">
-<script src="guard.js?v=23"></script>
-<script src="app.js?v=23" defer></script>
+<link rel="stylesheet" href="style.css?v=24">
+<script src="guard.js?v=24"></script>
+<script src="app.js?v=24" defer></script>
 </head>
 <body>
 <header class="top">
@@ -136,7 +136,7 @@
         <div id="q-chart" class="chart" role="img" aria-label="Commission by quarter"></div>
       </div>
       <div class="tbl-wrap">
-        <table class="tbl">
+        <table class="tbl tbl-q">
           <thead><tr><th>Quarter</th><th class="num">Sales</th><th class="num">GP</th><th class="num">GP %</th><th class="num">Commission</th><th class="num">Vs Target</th></tr></thead>
           <tbody id="q-rows"></tbody>
         </table>
@@ -151,8 +151,9 @@
         <div id="chart" class="chart" role="img" aria-label="Commission by month"></div>
       </div>
       <p class="hint">Expected is what your plan says you earned. Paid is what actually hit your cheque. Tap a month to edit it.</p>
+      <p class="hint tbl-side">On a phone, some columns are hidden. Diff is paid minus expected. Turn the phone sideways to see every column.</p>
       <div class="tbl-wrap">
-        <table class="tbl">
+        <table class="tbl tbl-mon">
           <thead><tr><th>Month</th><th class="num">Sales</th><th class="num">GP</th><th class="num">GP %</th><th class="num">Expected</th><th class="num">Paid</th><th class="num">Diff</th><th class="num">Change</th></tr></thead>
           <tbody id="mon-rows"></tbody>
         </table>
@@ -171,7 +172,7 @@
       </div>
       <p class="hint" id="as-cover"></p>
       <div class="tbl-wrap">
-        <table class="tbl">
+        <table class="tbl tbl-acc">
           <thead><tr><th>Account</th><th class="num">12-Mo GP</th><th class="num">Last 3 Mo</th><th class="num">3 Mo Before</th><th class="num">Trend</th></tr></thead>
           <tbody id="as-rows"></tbody>
         </table>
@@ -543,6 +544,20 @@
       <button type="submit" class="btn primary">Save</button>
     </div>
   </form>
+</dialog>
+
+<!-- One sale, read only -->
+<dialog id="dlg-sv" class="sheet" aria-labelledby="sv-name">
+  <div class="sheet-h"><div><h2 id="sv-name"></h2><span id="sv-date" class="hint"></span></div><button type="button" class="x" data-close aria-label="Close">×</button></div>
+  <div class="kpis two-only">
+    <div class="kpi"><small>Sale</small><b id="sv-sale"></b><span></span></div>
+    <div class="kpi"><small>GP</small><b id="sv-gp"></b><span id="sv-gp-s"></span></div>
+  </div>
+  <dl id="sv-fields" class="fields"></dl>
+  <div class="row-btns end">
+    <button type="button" class="btn" id="sv-acct">Open Account</button>
+    <button type="button" class="btn primary" id="sv-edit">Edit</button>
+  </div>
 </dialog>
 
 <dialog id="dlg-tgt" class="sheet" aria-labelledby="f-tgt-h">

@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 24, date: '2026-12-20', items: ['Tapping a sale now shows it first: customer, what you sold, the sale and the GP. Tap Edit to change it', 'Commission tables fit a phone: fewer columns on a narrow screen (turn the phone sideways to see them all), and long tables show the first few rows with a Show All button'] },
   { v: 23, date: '2026-12-20', items: ['The app tour now opens each part of Settings and explains it: commission plan, target, follow-ups and reminders, product types, colours and your data'] },
   { v: 22, date: '2026-12-20', items: ['Fixed: on a brand-new phone with nothing saved yet, Settings and the other tabs came up empty'] },
   { v: 21, date: '2026-12-20', items: ['Quotes: track what you\'ve quoted and haven\'t closed yet. Add one from the + button or an account. Sales shows your open quotes and what they\'re worth, oldest first so you know who to chase', 'A new quote can set the account\'s next follow-up. Mark a quote Won and RepBook offers to log the sale', 'Backup reminder: if you haven\'t saved a backup in two weeks, Today reminds you, because everything lives on this phone only'] },
@@ -1031,6 +1032,27 @@ function renderCommission() {
   $('mon-empty').hidden = rows.length > 0;
 
   renderByAccount();
+  capRows('q-rows', 4, 'Quarters');
+  capRows('mon-rows', 6, 'Months');
+  capRows('as-rows', 10, 'Accounts');
+}
+// Long tables show the first few rows with a Show All button (v24).
+const tblOpen = {};
+function capRows(id, n, word) {
+  const tb = $(id);
+  const wrap = tb.closest('.tbl-wrap');
+  let btn = wrap.nextElementSibling;
+  if (!btn || !btn.classList.contains('tbl-more')) {
+    btn = el('button', 'link tbl-more');
+    btn.type = 'button';
+    btn.addEventListener('click', () => { tblOpen[id] = !tblOpen[id]; capRows(id, n, word); });
+    wrap.after(btn);
+  }
+  const rows = [...tb.children];
+  const over = rows.length > n;
+  rows.forEach((r, i) => { r.hidden = over && !tblOpen[id] && i >= n; });
+  btn.hidden = !over;
+  btn.textContent = tblOpen[id] ? 'Show Fewer' : 'Show All ' + rows.length + ' ' + word;
 }
 
 function renderTarget(rows) {
@@ -1517,7 +1539,7 @@ function orderItem(o, withName) {
   b.append(amt);
   const extra = [withName ? o.product : '', o.note].filter(Boolean).join(' · ');
   if (extra) b.append(el('span', 'card-sub', extra));
-  b.addEventListener('click', () => openOrder(o.id));
+  b.addEventListener('click', () => openSaleView(o.id));
   li.append(b);
   return li;
 }
@@ -1588,6 +1610,31 @@ $('ord-cust').addEventListener('keydown', (e) => {
   if (first) first.click();
 });
 $('ord-change').addEventListener('click', () => { pickAcct(null); $('ord-cust').value = ''; $('ord-cust').focus(); });
+
+// Read-only look at one sale (v24). Edit opens the form.
+let svId = null;
+function openSaleView(id) {
+  const o = db.orders.find((x) => x.id === id);
+  if (!o) return;
+  svId = id;
+  $('sv-name').textContent = acctName(o.acct);
+  $('sv-date').textContent = dayLabel(o.d);
+  const cents = (n) => n != null && Math.round(n * 100) % 100 !== 0;
+  $('sv-sale').textContent = money(o.sale, cents(o.sale));
+  $('sv-gp').textContent = o.gp == null ? 'Not entered' : money(o.gp, cents(o.gp));
+  $('sv-gp-s').textContent = o.gp == null ? '' : pct(gpPctOf(o.sale, o.gp)) + ' GP';
+  const dl = $('sv-fields');
+  dl.replaceChildren();
+  const add = (label, val) => { if (!val) return; const d = el('div'); d.append(el('dt', null, label), el('dd', null, val)); dl.append(d); };
+  add('What You Sold', o.product || 'Not entered');
+  add('Product Type', o.cat || catOf(o.product) || '');
+  add('Note', o.note);
+  $('sv-acct').hidden = $('dlg-view').open && openId === o.acct;
+  const dlg = $('dlg-sv');
+  if (!dlg.open) dlg.showModal();
+}
+$('sv-edit').addEventListener('click', () => { $('dlg-sv').close(); openOrder(svId); });
+$('sv-acct').addEventListener('click', () => { const o = db.orders.find((x) => x.id === svId); $('dlg-sv').close(); if (o) openView(o.acct); });
 
 function openOrder(id, acctId) {
   const f = $('f-ord');
