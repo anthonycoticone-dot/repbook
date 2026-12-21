@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=30">
-<script src="guard.js?v=30"></script>
-<script src="app.js?v=30" defer></script>
+<link rel="stylesheet" href="style.css?v=31">
+<script src="guard.js?v=31"></script>
+<script src="app.js?v=31" defer></script>
 </head>
 <body>
 <header class="top">
@@ -32,9 +32,12 @@
       <div><h1 id="h-tod">Today</h1><p id="tod-date" class="tod-date"></p></div>
     </div>
     <div id="tour-hi" class="panel tour-hi" hidden>
-      <p><b>New To RepBook?</b> A one-minute tour shows you around.</p>
+      <p><b>New To RepBook?</b> A two-minute tour shows you around.</p>
       <div class="row-btns"><button type="button" class="btn primary" id="tour-hi-go">Take The Tour</button><button type="button" class="btn" id="tour-hi-no">No Thanks</button></div>
     </div>
+    <div id="tod-check" class="panel tod-check" hidden></div>
+    <div id="tod-month" class="panel"></div>
+    <p id="tod-done" class="sum-note"></p>
     <div id="tod-bak" class="panel tod-bak" hidden>
       <h2>Back Up Your Book</h2>
       <p><span id="tod-bak-t"></span> Everything lives on this phone only. If it's lost or reset, a backup is the only way to get your accounts back.</p>
@@ -43,9 +46,6 @@
         <button type="button" class="btn primary" id="tod-bak-go">Save Backup Now</button>
       </div>
     </div>
-    <div id="tod-check" class="panel tod-check" hidden></div>
-    <div id="tod-month" class="panel"></div>
-    <p id="tod-done" class="sum-note"></p>
     <div id="tod-fol-wrap">
       <h2 class="sub-h">Follow-Ups Due</h2>
       <ul id="tod-fol" class="cards"></ul>
@@ -568,6 +568,10 @@
     <div class="kpi"><small>Status</small><b id="qv-stage"></b><span id="qv-stage-s"></span></div>
   </div>
   <dl id="qv-fields" class="fields"></dl>
+  <div class="row-btns qv-close" id="qv-close">
+    <button type="button" class="btn" id="qv-won">Won</button>
+    <button type="button" class="btn" id="qv-lost">Lost</button>
+  </div>
   <div class="row-btns end">
     <button type="button" class="btn" id="qv-acct">Open Account</button>
     <button type="button" class="btn primary" id="qv-edit">Edit</button>
@@ -636,5 +640,6 @@
 </dialog>
 
 <section id="print-area" class="print-area"></section>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

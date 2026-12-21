@@ -6,6 +6,15 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 31, date: '2026-12-20', items: [
+    'Commission now shows every month you\'ve logged sales for, straight away, marked "From logged sales". Tap the month to enter the final numbers from your pay statement',
+    'Today explains your GP %: what rate the month pays, and how much more GP gets you to the next step. If a sale drops the month to a lower rate, RepBook tells you right then',
+    'Today shows your pace (what you\'re on track for by month end and what a work day needs to hit target), your pay with base, and when your target bonus is in. Hitting target gets a "Target hit" note',
+    'New accounts are no longer flagged as overdue on the day you add them: their contact and visit clocks start that day',
+    'Quotes have Won and Lost buttons. Closing a quote offers to clear its follow-up, and a lost quote asks why',
+    'A sale with a GP % far from your usual asks you to check it (catches typos like 1910 for 910)',
+    'Smaller things: no wrap-up for a month you didn\'t use RepBook, the backup reminder waits a week and sits lower on Today, "Added" note after a new account, account search finds products they\'ve bought, a month $200 short no longer reads 100%'
+  ] },
   { v: 30, date: '2026-12-20', items: ['Tapping a quote now shows it first: customer, what it is for, the amount and how old it is. Tap Edit to change it', 'Charts on the Commission page are open the first time you look. Tap the chart button to hide one'] },
   { v: 29, date: '2026-12-20', items: ['The + menu now goes New Sale, New Quote, New Account, Log A Call, Log A Visit, Add A Note'] },
   { v: 28, date: '2026-12-20', items: ['Each account now shows its numbers at the top: sales and GP this year, how that compares with the same time last year, orders and average order, last order, the last 12 months, and open quotes'] },
@@ -118,7 +127,7 @@ function clean(d) {
       kind: a.kind === 'Prospect' ? 'Prospect' : 'Account',
       name: str(a.name, 120), contact: str(a.contact, 120), phone: str(a.phone, 40), email: str(a.email, 120),
       what: str(a.what), buys: str(a.buys), supplier: str(a.supplier, 120), address: str(a.address, 200), notes: str(a.notes, 2000),
-      last: isDay(a.last) ? a.last : '',
+      last: isDay(a.last) ? a.last : '', added: isDay(a.added) ? a.added : '',
       next: isDay(a.next) ? a.next : '', nextNote: str(a.nextNote, 200), nextType: a.nextType === 'visit' ? 'visit' : 'call',
       visitEvery: (() => { const v = numOrNull(a.visitEvery); return v && v >= 1 && v <= 365 ? Math.round(v) : null; })(),
       rate: (() => { const v = numOrNull(a.rate); return v != null && v >= 0 && v <= 100 ? v : null; })(),
@@ -143,7 +152,8 @@ function clean(d) {
   if (Array.isArray(d.quotes)) {
     out.quotes = d.quotes.filter((q) => q && ids.has(q.acct) && isDay(q.d)).slice(0, 5000).map((q) => ({
       id: str(q.id, 40) || uid(), acct: q.acct, d: q.d, what: str(q.what, 200), amount: numOrNull(q.amount),
-      stage: q.stage === 'won' || q.stage === 'lost' ? q.stage : 'open', note: str(q.note, 500), closed: isDay(q.closed) ? q.closed : ''
+      stage: q.stage === 'won' || q.stage === 'lost' ? q.stage : 'open', note: str(q.note, 500), closed: isDay(q.closed) ? q.closed : '',
+      why: q.stage === 'lost' ? str(q.why, 200) : ''
     }));
   }
   const s = d.settings || {};
@@ -230,6 +240,7 @@ const short$ = (n) => {
   return '$' + Math.round(n);
 };
 const pct = (n, dp = 1) => n == null || !Number.isFinite(n) ? '—' : n.toFixed(dp).replace(/\.0+$/, '') + '%';
+const pct2 = (n) => pct(n, 2).replace(/(\.\d)0%$/, '$1%'); // 27.7%, 24.96%, 25%
 const upDown = (n) => (n > 0 ? 'up' : n < 0 ? 'down' : '');
 
 /* ---------- Year and quarters ---------- */
@@ -264,7 +275,7 @@ function quotaFor() {
 function periodTotal(m) {
   const P = quotaPeriod(m.month);
   let t = 0, n = 0;
-  for (const x of db.months) {
+  for (const x of db.months.concat(liveMonths())) {
     if (x.month >= m.month || quotaPeriod(x.month).key !== P.key) continue; // only months up to m
     const b = basisVal(x);
     if (b != null) { t += b; n++; }
@@ -370,7 +381,7 @@ function drawRun() {
   if (drawCache.db === db && drawCache.rev === saveRev) return drawCache.list;
   const list = [];
   let bal = 0;
-  for (const m of sortedMonths()) {
+  for (const m of allMonths()) {
     const e = earned(m);
     if (e == null) { list.push({ month: m.month, before: bal, after: bal, r: null }); continue; }
     const r = applyDraw(e, bal);
@@ -541,7 +552,9 @@ const latestMonth = () => {
 const lastVisit = (a) => { let v = ''; for (const l of a.log) if (l.type === 'visit' && l.d > v) v = l.d; return v; };
 const visitEvery = (a) => a.visitEvery || db.settings.visitDays;
 const tracksVisits = (a) => a.kind === 'Account' || a.visitEvery != null;
-const visitOver = (a) => daysSince(lastVisit(a)) - visitEvery(a); // > 0 means a visit is due
+// New accounts start their clocks the day they're added (v31), so a fresh book isn't all overdue on day one.
+const visitOver = (a) => daysSince(lastVisit(a) || a.added) - visitEvery(a); // > 0 means a visit is due
+const contactAge = (a) => daysSince(a.last || a.added); // for the "not contacted in a while" flag
 const visitFlag = (a) => db.settings.flagVisits && tracksVisits(a); // visit tracking switched on for this account
 const staleLimit = () => (db.settings.flagContact ? db.settings.staleDays : Infinity);
 const gp12 = (a, end) => gpIn(a, addMonths(end, -11), end);
@@ -589,7 +602,7 @@ function card(a, d, end, stale) {
   if (kind === 'Follow') {
     const n = daysUntil(a.next);
     top.append(el('span', 'age ' + (n < 0 ? 'late' : n === 0 ? 'due' : ''), n < 0 ? 'Late' : n === 0 ? 'Today' : dayLabel(a.next, true)));
-  } else top.append(el('span', 'age', ageText(d)));
+  } else top.append(el('span', 'age', ageText(daysSince(a.last))));
   b.append(top);
   if (kind === 'Follow') {
     b.append(el('span', 'card-sub ink', TYPE_WORD[a.nextType] + (a.nextNote ? ': ' + a.nextNote : '')));
@@ -667,8 +680,13 @@ function renderAccounts() {
 
   const ofKind = kind === 'Follow' ? follows : db.accounts.filter((a) => a.kind === kind);
   let rows = ofKind;
-  if (query) rows = rows.filter((a) => [a.name, a.contact, a.address, a.what, a.buys, a.supplier, a.notes, a.nextNote].some((v) => v.toLowerCase().includes(query)));
-  rows = rows.map((a) => ({ a, d: daysSince(a.last), v: gp12(a, end) }));
+  if (query) {
+    // Search also looks at what each account has bought on the Sales tab (v31).
+    const sold = new Map();
+    for (const o of db.orders) if (o.product) sold.set(o.acct, (sold.get(o.acct) || '') + ' ' + o.product + ' ' + (o.cat || ''));
+    rows = rows.filter((a) => [a.name, a.contact, a.address, a.what, a.buys, a.supplier, a.notes, a.nextNote, sold.get(a.id) || ''].some((v) => v.toLowerCase().includes(query)));
+  }
+  rows = rows.map((a) => ({ a, d: contactAge(a), v: gp12(a, end) }));
   if (kind === 'Follow') rows.sort((x, y) => (x.a.next < y.a.next ? -1 : x.a.next > y.a.next ? 1 : 0));
   else if (sortBy === 'value') rows.sort((x, y) => y.v - x.v || x.a.name.localeCompare(y.a.name));
   else if (sortBy === 'visit') rows.sort((x, y) => (visitFlag(y.a) ? visitOver(y.a) : -1e9) - (visitFlag(x.a) ? visitOver(x.a) : -1e9) || x.a.name.localeCompare(y.a.name));
@@ -702,7 +720,7 @@ function renderAccounts() {
   } else if (ofKind.length) {
     const word = kind === 'Account' ? (ofKind.length === 1 ? 'Account' : 'Accounts') : (ofKind.length === 1 ? 'Prospect' : 'Prospects');
     tile(ofKind.length, word, false, null);
-    if (db.settings.flagContact) tile(ofKind.filter((a) => daysSince(a.last) > stale).length, 'Not contacted in ' + stale + '+ days', true, 'contact');
+    if (db.settings.flagContact) tile(ofKind.filter((a) => contactAge(a) > stale).length, 'Not contacted in ' + stale + '+ days', true, 'contact');
     if (db.settings.flagVisits) tile(ofKind.filter((a) => visitFlag(a) && visitOver(a) > 0).length, 'Due for a visit', false, 'visit');
     const how = { contact: 'Longest since contact first', visit: 'Most overdue visit first', value: 'Biggest first', name: 'A to Z' }[sortBy];
     note.textContent = how + (query ? ' · ' + rows.length + (rows.length === 1 ? ' match' : ' matches') : '');
@@ -746,7 +764,7 @@ function openView(id) {
     w.append(el('dt', null, label), el('dd', cls || null, val));
     dl.append(w);
   };
-  add('Last Contacted', a.last ? dayLabel(a.last) + ' · ' + ageText(d) : 'Not yet', d > staleLimit() ? 'warn' : null);
+  add('Last Contacted', a.last ? dayLabel(a.last) + ' · ' + ageText(d) : 'Not yet', contactAge(a) > staleLimit() ? 'warn' : null);
   if (visitFlag(a)) {
     const lv = lastVisit(a);
     const over = visitOver(a);
@@ -778,8 +796,9 @@ function openView(id) {
   add('What They Do', a.what);
   add('What They Buy', a.buys);
   add('Competitor Supplier', a.supplier);
+  // The numbers box at the top already shows 12-month GP when sales are tracked (v31: no repeat here).
   const g = gp12(a, latestMonth());
-  if (g) add('GP Last 12 Months', money(g));
+  if (g && $('v-stats').hidden) add('GP Last 12 Months', money(g));
   add('Notes', a.notes);
 
   const sw = $('v-sales-wrap');
@@ -931,6 +950,7 @@ $('f-acc').addEventListener('submit', async (e) => {
   const old = editId ? db.accounts.find((x) => x.id === editId) : null;
   const v = { id: editId || uid(), log: old ? old.log : [], sales: old ? old.sales : [] };
   for (const n of FORM_FIELDS) v[n] = f.elements[n].value;
+  v.added = old ? old.added : todayStr();
   const rec = clean({ accounts: [v] }).accounts[0];
   if (!rec) { $('f-acc-err').textContent = 'Add the company name.'; f.elements.name.focus(); return; }
   if (!rec.next) rec.nextNote = '';
@@ -943,10 +963,46 @@ $('f-acc').addEventListener('submit', async (e) => {
   if (kind !== 'Follow' && rec.kind !== kind) setKind(rec.kind);
   else renderAccounts();
   render();
+  toast(i >= 0 ? rec.name + ' saved.' : rec.name + ' added to ' + (rec.kind === 'Account' ? 'Accounts.' : 'Prospects.'));
 });
+
+// Short note at the bottom of the screen that goes away by itself (v31).
+let toastT = null;
+function toast(text, ms) {
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  t.classList.remove('show');
+  void t.offsetWidth; // restart the fade-in
+  t.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { t.classList.remove('show'); setTimeout(() => { t.hidden = true; }, 250); }, ms || 3500);
+}
 
 /* ---------- Commission ---------- */
 const sortedMonths = () => [...db.months].sort((a, b) => (a.month < b.month ? -1 : 1));
+// Months with sales logged on the Sales tab but nothing typed in Commission (v31). Commission shows these
+// straight from the logged sales, marked "From logged sales", until the final numbers are entered.
+let liveCache = { db: null, rev: -1, list: [] };
+function liveMonths() {
+  if (liveCache.db === db && liveCache.rev === saveRev) return liveCache.list;
+  const list = [];
+  if (db.settings.trackSales) {
+    const typed = new Set(db.months.map((m) => m.month));
+    const sums = new Map();
+    for (const o of db.orders) {
+      const ym = o.d.slice(0, 7);
+      if (typed.has(ym)) continue;
+      const x = sums.get(ym) || { month: ym, sales: 0, gp: 0, bonus: null, paid: null, notes: '', live: true, n: 0 };
+      x.sales += o.sale || 0; x.gp += o.gp || 0; x.n++;
+      sums.set(ym, x);
+    }
+    list.push(...sums.values());
+  }
+  liveCache = { db, rev: saveRev, list };
+  return list;
+}
+const allMonths = () => db.months.concat(liveMonths()).sort((a, b) => (a.month < b.month ? -1 : 1));
 
 function setKpi(id, text, sub, cls) {
   const b = $(id);
@@ -960,7 +1016,8 @@ function bar(label, value, goal) {
   const w = el('div', 'goal');
   const p = goal ? value / goal : 0;
   const head = el('div', 'goal-h');
-  head.append(el('span', null, label), el('b', p >= 1 ? 'up' : null, pct(p * 100, 0)));
+  // Round down while short, so $200 short never reads 100% (v31).
+  head.append(el('span', null, label), el('b', p >= 1 ? 'up' : null, (p < 1 ? Math.floor(p * 100) : Math.round(p * 100)) + '%'));
   const track = el('div', 'track');
   const fill = el('div', 'fill' + (p >= 1 ? ' done' : ''));
   fill.style.width = Math.min(100, Math.max(0, p * 100)) + '%';
@@ -980,16 +1037,17 @@ function renderCommission() {
     else if (owed > 0.005) { $('draw-line').append(document.createTextNode('Draw you still owe: ')); $('draw-line').append(el('b', null, money(owed, true))); $('draw-line').append(document.createTextNode('. It comes off commission above your ' + money(db.settings.draw) + ' draw.')); }
     else $('draw-line').textContent = 'Draw: nothing owed. You\'re ahead of your ' + money(db.settings.draw) + ' draw.';
   }
-  const ms = sortedMonths();
+  const ms = allMonths();
   const rows = ms.map((m) => ({ m, e: expected(m), a: actual(m) }));
   const withA = rows.filter((r) => r.a != null);
 
   // KPIs
   const latest = withA[withA.length - 1];
   const prev = withA[withA.length - 2];
-  if (latest) setKpi('k-latest', money(latest.a), monthLabel(latest.m.month) + (latest.m.paid != null ? ' · Paid' : ' · Expected, not paid yet') + (basePay() ? ' · ' + money(latest.a + basePay()) + ' with base' : ''));
+  if (latest) setKpi('k-latest', money(latest.a), monthLabel(latest.m.month) + (latest.m.paid != null ? ' · Paid' : latest.m.live ? (latest.m.month === thisMonth() ? ' so far' : '') + ' · From logged sales' : ' · Expected, not paid yet') + (basePay() ? ' · ' + money(latest.a + basePay()) + ' with base' : ''));
   else setKpi('k-latest', '—', 'No months yet');
-  if (latest && prev) {
+  if (latest && prev && latest.m.live && latest.m.month === thisMonth()) setKpi('k-change', '—', MONTHS[Number(latest.m.month.slice(5)) - 1] + ' isn\'t over yet');
+  else if (latest && prev) {
     const diff = latest.a - prev.a;
     const p = prev.a ? (diff / Math.abs(prev.a)) * 100 : null;
     setKpi('k-change', signed(diff), (p == null ? '' : (diff >= 0 ? 'Up ' : 'Down ') + pct(Math.abs(p), 0) + ' ') + 'from ' + monthLabel(prev.m.month), upDown(diff));
@@ -1020,6 +1078,7 @@ function renderCommission() {
     for (let j = i - 1; j >= 0; j--) if (rows[j].a != null) { before = rows[j].a; break; }
     const tr = el('tr');
     const td0 = el('td', null, monthLabel(m.month));
+    if (m.live) td0.append(el('span', 'note', (m.month === thisMonth() ? 'So far, f' : 'F') + 'rom ' + plural(m.n, 'logged sale') + '. Tap to enter final numbers'));
     if (m.notes) td0.append(el('span', 'note', m.notes));
     const bd = breakdown(m);
     const extra = bd ? bd.flat + bd.accel + bd.spiff : 0;
@@ -1035,8 +1094,9 @@ function renderCommission() {
     tr.append(el('td', 'num ' + (gap == null || Math.abs(gap) < 0.5 ? '' : upDown(gap)), gap == null ? '' : Math.abs(gap) < 0.5 ? 'Even' : signed(gap, true)));
     tr.append(el('td', 'num ' + (a != null && before != null ? upDown(a - before) : ''), a != null && before != null ? signed(a - before) : ''));
     tr.tabIndex = 0;
-    tr.addEventListener('click', () => openMonth(m.month));
-    tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openMonth(m.month); });
+    const openIt = () => { if (m.live) { openMonth(null); $('f-mon').elements.month.value = m.month; monPreview(); } else openMonth(m.month); };
+    tr.addEventListener('click', openIt);
+    tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openIt(); });
     tb.append(tr);
   }
   $('mon-empty').hidden = rows.length > 0;
@@ -1092,8 +1152,11 @@ function renderTarget(rows) {
   const f = fiscal(last.m.month);
   const inQ = withB.filter((r) => fiscal(r.m.month).key === f.key);
   box.append(bar(quarterLabel(f) + ' So Far (' + inQ.length + (inQ.length === 1 ? ' Month)' : ' Months)'), inQ.reduce((s, r) => s + basisVal(r.m), 0), goal * inQ.length));
-  const hit = withB.slice(-12).filter((r) => basisVal(r.m) >= goal).length;
-  box.append(el('p', 'hint', 'Hit target in ' + hit + ' of the last ' + Math.min(12, withB.length) + ' months.'));
+  // Count finished months only: the month you're in isn't a miss yet (v31).
+  const done = withB.filter((r) => r.m.month < thisMonth()).slice(-12);
+  const hit = done.filter((r) => basisVal(r.m) >= goal).length;
+  if (done.length === 1) box.append(el('p', 'hint', (hit ? 'Hit target in ' : 'Missed target in ') + MONTHS[Number(done[0].m.month.slice(5)) - 1] + '.'));
+  else if (done.length) box.append(el('p', 'hint', 'Hit target in ' + hit + ' of the last ' + done.length + ' months.'));
 }
 
 function renderQuarters(rows) {
@@ -1721,8 +1784,18 @@ $('f-ord').addEventListener('submit', async (e) => {
   if (f.elements.gp.value.trim() && gp == null) { err.textContent = 'GP doesn\'t look like a number: ' + f.elements.gp.value; f.elements.gp.focus(); return; }
   if (!isDay(f.elements.d.value)) { err.textContent = 'Pick the date.'; return; }
   if (gp != null && sale > 0 && gp > sale && !(await ask('GP is more than the sale. Save anyway?', { ok: 'Save Anyway' }))) return;
+  // A GP % far from your usual is often a typo (v31): 1910 for 910.
+  if (gp != null && sale > 0 && gp <= sale) {
+    const p = (gp / sale) * 100;
+    const past = db.orders.filter((o) => o.id !== ordEdit && o.gp != null && o.sale > 0).map((o) => (o.gp / o.sale) * 100).sort((x, y) => x - y);
+    const usual = past.length >= 5 ? past[Math.floor(past.length / 2)] : null;
+    const odd = usual != null ? Math.abs(p - usual) >= 20 : p >= 60;
+    if (odd && !(await ask('That\'s ' + pct(p) + ' GP on this sale' + (usual != null ? ', and your usual is about ' + pct(usual, 0) : '') + '. Is the GP right?', { ok: 'Save Anyway', no: 'Fix It' }))) { f.elements.gp.focus(); return; }
+  }
   const rec = { id: ordEdit || uid(), acct: ordAcct, d: f.elements.d.value, product: str(f.elements.product.value, 120), cat: '', sale, gp, note: str(f.elements.note.value, 200) };
   rec.cat = rec.product ? catOf(rec.product) || ordCat || '' : '';
+  const ym = rec.d.slice(0, 7);
+  const before = monthSnap(ym);
   const i = db.orders.findIndex((x) => x.id === rec.id);
   if (i >= 0) db.orders[i] = rec; else db.orders.push(rec);
   const a = db.accounts.find((x) => x.id === ordAcct);
@@ -1732,7 +1805,28 @@ $('f-ord').addEventListener('submit', async (e) => {
   $('dlg-ord').close();
   render();
   if ($('dlg-view').open && openId) openView(openId);
+  saleNews(ym, before, monthSnap(ym));
 });
+// The month a sale lands in, as Commission sees it: the typed-in month, or the logged sales (v31).
+function monthSnap(ym) {
+  const r = db.months.find((m) => m.month === ym) || liveMonths().find((m) => m.month === ym);
+  if (!r) return null;
+  const bd = breakdown(r);
+  return { typed: !r.live, p: gpPct(r), rate: rateFor(gpPct(r)), hit: !!(bd && bd.hit), flat: bd ? bd.flat : 0 };
+}
+// Say what a sale just did to the month: hit target, or moved the GP % step (why commission went down or up).
+function saleNews(ym, b, a) {
+  if (!a || a.typed) return;
+  const mn = MONTHS[Number(ym.slice(5)) - 1];
+  if (a.hit && !(b && b.hit) && db.settings.quotaPer === 'month') {
+    toast('Target hit for ' + mn + '!' + (a.flat ? ' Your ' + money(a.flat) + ' bonus is in.' : ''), 6000);
+    return;
+  }
+  const steps = db.settings.stepBy !== 'amount' && db.settings.tiers.length > 1;
+  if (!steps || !b || b.p == null || a.p == null || a.rate === b.rate) return;
+  if (a.rate < b.rate) toast('This sale took ' + mn + '\'s GP to ' + pct2(a.p) + ', so the month now pays ' + pct2(a.rate) + ' instead of ' + pct2(b.rate) + '. Today shows what gets it back.', 8000);
+  else toast(mn + '\'s GP is up to ' + pct2(a.p) + ': the month now pays ' + pct2(a.rate) + '.', 6000);
+}
 $('f-ord-del').addEventListener('click', async () => {
   if (!ordEdit || !(await ask('Delete this sale?', { ok: 'Delete', danger: true }))) return;
   db.orders = db.orders.filter((x) => x.id !== ordEdit);
@@ -2399,7 +2493,7 @@ function impBuild() {
     const a = {
       kind, name, contact, phone, email,
       address: [get(r, 'street').replace(/\s*\n\s*/g, ', '), cityLine].filter(Boolean).join(', '),
-      what: get(r, 'what'), buys: get(r, 'buys'), notes: get(r, 'notes'), last: impDate(get(r, 'last'))
+      what: get(r, 'what'), buys: get(r, 'buys'), notes: get(r, 'notes'), last: impDate(get(r, 'last')), added: todayStr()
     };
     byName.set(key, a);
     res.add.push(a);
@@ -2675,7 +2769,7 @@ const SET_GROUPS = [
   ['look', 'Customize And Colour', () => { const st = db.settings; const off = [!st.showContact, !st.showHistory, !st.trackSales].filter(Boolean).length; return (COLORS[st.color] || COLORS.green)[2] + (off ? ' · ' + off + ' hidden' : ' · Everything on'); }],
   ['data', 'Your Data', () => 'Backup, spreadsheet, print a report'],
   ['about', 'Version And Feedback', () => 'Version ' + APP_VERSION],
-  ['tour', 'Take The Tour', () => 'A one-minute walk through the app']
+  ['tour', 'Take The Tour', () => 'A two-minute walk through the app']
 ];
 let setGrp = null;
 function renderSetMenu() {
@@ -2892,6 +2986,45 @@ function todayCard(a, tag, tagCls, sub, logType) {
   return li;
 }
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+// GP % steps (v31): where the month sits, and what the next step is worth. Explains why commission can drop
+// when you log a low-margin sale: the whole month's rate follows the month's GP %.
+function stepLine(row) {
+  const st = db.settings;
+  if (st.stepBy === 'amount' || st.tiers.length < 2) return null;
+  const p = gpPct(row);
+  if (p == null || !row.sales || row.sales <= 0) return null;
+  const rate = rateFor(p);
+  const next = st.tiers.find((t) => t.from > p + 1e-9);
+  if (next) {
+    const needGp = Math.max(1, (next.from / 100) * row.sales - row.gp);
+    const base = basisVal(row);
+    const gain = commissionOn(st.basis === 'gp' ? row.gp + needGp : base, next.from) - commissionOn(base, p);
+    return { warn: true, text: 'Month GP ' + pct2(p) + ', paid at ' + pct2(rate) + '. Reach ' + pct2(next.from) + ' GP for ' + pct2(next.rate) + ': ' + money(needGp) + ' more GP on the same sales, about +' + money(gain) + ' commission.' };
+  }
+  const cur = [...st.tiers].reverse().find((t) => p + 1e-9 >= t.from);
+  const close = cur && cur.from > 0 && p - cur.from < 1;
+  return { warn: false, text: 'Month GP ' + pct2(p) + ', paid at ' + pct2(rate) + (close ? '. Stay at ' + pct2(cur.from) + ' or higher to keep it.' : '.') };
+}
+// Pace (v31): Monday to Friday work days in this month, gone so far vs left.
+function paceLine(bv, goal) {
+  if (!bv) return null;
+  const t = startToday(), y = t.getFullYear(), mo = t.getMonth();
+  const days = new Date(y, mo + 1, 0).getDate();
+  let work = 0, gone = 0;
+  for (let d = 1; d <= days; d++) {
+    const wd = new Date(y, mo, d).getDay();
+    if (wd === 0 || wd === 6) continue;
+    work++;
+    if (d <= t.getDate()) gone++;
+  }
+  if (!gone || gone >= work) return null;
+  let s = 'On pace for ' + money((bv / gone) * work) + ' ' + basisWord() + ' (' + gone + ' of ' + work + ' work days gone).';
+  if (goal && bv < goal) {
+    const bonus = db.settings.bonusFlat ? ' and your ' + money(db.settings.bonusFlat) + ' bonus' : '';
+    s += ' ' + money((goal - bv) / (work - gone)) + ' a work day gets you to target' + bonus + '.';
+  }
+  return s;
+}
 let todVisAll = false;
 $('tod-vis-all').addEventListener('click', () => { todVisAll = !todVisAll; renderToday(); });
 function renderToday() {
@@ -2921,9 +3054,17 @@ function renderToday() {
     const bv = basisVal(row);
     kpi(basisWord() === 'GP' ? 'GP' : 'Sales', money(bv), typed ? 'From your Commission entry' : plural(ot.n, 'sale') + ' logged');
     const ex = expected(row);
-    kpi('Commission', money(ex), ex == null ? 'Add GP to work it out' : 'Expected at your plan');
+    const bd = breakdown(row);
+    kpi('Commission', money(ex), ex == null ? 'Add GP to work it out' : bd && bd.flat ? 'Includes your ' + money(bd.flat) + ' target bonus' : 'Expected at your plan');
     box.append(k);
     if (db.settings.target) box.append(bar('Monthly Target', bv || 0, db.settings.target));
+    const notes = el('ul', 'tod-notes');
+    const sl = stepLine(row);
+    if (sl) notes.append(el('li', sl.warn ? 'warn-note' : null, sl.text));
+    const pl = paceLine(bv || 0, db.settings.quotaPer === 'month' ? db.settings.target : null);
+    if (pl) notes.append(el('li', null, pl));
+    if (basePay() && ex != null) notes.append(el('li', null, 'With base pay: ' + money(ex + basePay()) + ' this month.'));
+    if (notes.children.length) box.append(notes);
   }
   const acts = el('div', 'tod-acts');
   const eg = el('button', 'link', (typed ? 'Edit ' : 'Enter ') + basisWord() + ' For ' + MONTHS[Number(ym.slice(5)) - 1]);
@@ -3299,7 +3440,8 @@ function renderCheckin() {
   const ot = orderTotals(pm);
   const row = typed || (db.settings.trackSales && ot.n ? { month: pm, sales: ot.sales, gp: ot.gp } : null);
   box.replaceChildren();
-  if (seen === ym || (!row && !db.settings.target) || !(db.accounts.length || db.months.length) || tourEls) { box.hidden = true; return; }
+  // Nothing logged or entered for last month (like your first month on RepBook): no wrap-up (v31).
+  if (seen === ym || !row || !(db.accounts.length || db.months.length) || tourEls) { box.hidden = true; return; }
   box.hidden = false;
   const pn = MONTHS[Number(pm.slice(5)) - 1], cn = MONTHS[Number(ym.slice(5)) - 1];
   const goal = db.settings.target;
@@ -3426,7 +3568,7 @@ function quoteItem(q, withName) {
   amt.append(el('span', 'amt-n', q.amount == null ? 'No amount' : money(q.amount)));
   if (q.stage !== 'open') amt.append(el('span', 'pill qt-' + q.stage, q.stage === 'won' ? 'Won' : 'Lost'));
   b.append(amt);
-  const extra = [withName ? q.what : '', q.note].filter(Boolean).join(' · ');
+  const extra = [withName ? q.what : '', q.stage === 'lost' && q.why ? 'Lost: ' + q.why : '', q.note].filter(Boolean).join(' · ');
   if (extra) b.append(el('span', 'card-sub', extra));
   b.addEventListener('click', () => openQuoteView(q.id));
   li.append(b);
@@ -3473,7 +3615,9 @@ function openQuoteView(id) {
   dl.replaceChildren();
   const add = (label, val) => { if (!val) return; const d = el('div'); d.append(el('dt', null, label), el('dd', null, val)); dl.append(d); };
   add('What It Is For', q.what || 'Not entered');
+  if (q.stage === 'lost') add('Why Lost', q.why);
   add('Note', q.note);
+  $('qv-close').hidden = q.stage !== 'open';
   $('qv-acct').hidden = $('dlg-view').open && openId === q.acct;
   const dlg = $('dlg-qv');
   if (!dlg.open) dlg.showModal();
@@ -3527,19 +3671,54 @@ $('f-qt').addEventListener('submit', async (e) => {
   if (!old && fu && isDay(fu) && a && (!a.next || fu < a.next || a.next < todayStr())) {
     a.next = fu; a.nextType = 'call'; a.nextNote = ('Quote: ' + (rec.what || money(rec.amount))).slice(0, 200);
   }
+  if (old && old.why && rec.stage === 'lost') rec.why = old.why;
   save();
   $('dlg-qt').close();
   render();
-  if (stage === 'won' && (!old || old.stage !== 'won') && db.settings.trackSales) {
+  if (stage !== 'open' && (!old || old.stage !== stage)) afterQuoteClosed(rec);
+});
+// Won or Lost straight from the quote (v31): no need to go through Edit.
+async function closeQuote(stage) {
+  const q = db.quotes.find((x) => x.id === qvId);
+  if (!q || q.stage === stage) return;
+  q.stage = stage;
+  q.closed = todayStr();
+  if (stage !== 'lost') q.why = '';
+  save();
+  $('dlg-qv').close();
+  render();
+  afterQuoteClosed(q);
+}
+$('qv-won').addEventListener('click', () => closeQuote('won'));
+$('qv-lost').addEventListener('click', () => closeQuote('lost'));
+// After a quote is won or lost (v31): clear its follow-up, ask why a lost one was lost, offer to log a won one as a sale.
+async function afterQuoteClosed(q) {
+  const a = db.accounts.find((x) => x.id === q.acct);
+  if (a && a.next) {
+    const auto = a.nextNote === ('Quote: ' + (q.what || money(q.amount))).slice(0, 200);
+    const soon = daysUntil(a.next) <= 14;
+    const label = TYPE_WORD[a.nextType] + (a.nextNote ? ': ' + a.nextNote : '');
+    if (auto || (soon && (await ask(a.name + ' still has a follow-up set (' + label + '). Clear it now that the quote is ' + (q.stage === 'won' ? 'won' : 'lost') + '?', { ok: 'Clear It', no: 'Keep It' })))) {
+      a.next = ''; a.nextNote = ''; a.nextType = 'call';
+      save();
+      render();
+    }
+  }
+  if (q.stage === 'lost') {
+    const why = await ask('Why was it lost? It helps next time.', { input: q.why || '', label: 'Reason (e.g. price, went with Wolseley)', ok: 'Save', no: 'Skip' });
+    if (why && why.trim()) { q.why = str(why.trim(), 200); save(); render(); }
+    return;
+  }
+  if (q.stage === 'won' && db.settings.trackSales) {
     if (await ask('Nice. Log it as a sale now?', { ok: 'Log Sale', no: 'Not Now' })) {
-      openOrder(null, rec.acct);
+      openOrder(null, q.acct);
       const fo = $('f-ord');
-      if (rec.amount != null) fo.elements.sale.value = rec.amount;
-      fo.elements.note.value = rec.what;
+      if (q.amount != null) fo.elements.sale.value = q.amount;
+      fo.elements.note.value = q.what;
       ordPreview();
     }
   }
-});
+}
 $('f-qt-del').addEventListener('click', async () => {
   if (!qtEdit || !(await ask('Delete this quote?', { ok: 'Delete', danger: true }))) return;
   db.quotes = db.quotes.filter((x) => x.id !== qtEdit);
@@ -3556,7 +3735,12 @@ function renderBackupNudge() {
   try { last = localStorage.getItem(BAKKEY) || ''; snooze = localStorage.getItem(BAKSNOOZE) || ''; } catch (e) { /* none */ }
   const t = todayStr();
   const age = last ? daysSince(last) : Infinity;
-  const show = db.accounts.length >= 3 && age >= 14 && !(snooze && snooze > t) && !tourEls;
+  // Never backed up: wait until you've used RepBook for a week, so day one isn't a pile of reminders (v31).
+  let first = t;
+  for (const a of db.accounts) { if (a.added && a.added < first) first = a.added; for (const l of a.log) if (l.d < first) first = l.d; }
+  for (const o of db.orders) if (o.d < first) first = o.d;
+  const used = last || daysSince(first) >= 7 || !db.accounts.some((a) => a.added); // older books (no added dates) keep the old rule
+  const show = db.accounts.length >= 3 && age >= 14 && used && !(snooze && snooze > t) && !tourEls;
   box.hidden = !show;
   if (!show) return;
   $('tod-bak-t').textContent = last ? 'Your last backup was ' + age + ' days ago.' : 'You haven’t saved a backup yet.';

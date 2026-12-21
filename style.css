@@ -497,3 +497,16 @@ dialog.sheet { margin-bottom: var(--kb, 0px); max-height: calc(92vh - var(--kb, 
 
 /* v30 quote view */
 #qv-stage.qt-old { color: var(--bad); }
+/* v31: Today month notes, toast, quote Won/Lost */
+.tod-notes { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.tod-notes li { font-size: 14px; color: var(--muted); line-height: 1.4; }
+.tod-notes li.warn-note { color: var(--ink); font-weight: 600; }
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 88px);
+  margin: 0 auto; max-width: 480px; z-index: 60; padding: 12px 16px; border-radius: var(--r);
+  background: var(--panel-2); border: 1px solid var(--accent); color: var(--ink); font-size: 15px; line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: none; }
+.qv-close { margin-top: 12px; }
+.qv-close .btn { flex: 1; }
