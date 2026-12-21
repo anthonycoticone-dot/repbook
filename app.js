@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 29, date: '2026-12-20', items: ['The + menu now goes New Sale, New Quote, New Account, Log A Call, Log A Visit, Add A Note'] },
   { v: 28, date: '2026-12-20', items: ['Each account now shows its numbers at the top: sales and GP this year, how that compares with the same time last year, orders and average order, last order, the last 12 months, and open quotes'] },
   { v: 27, date: '2026-12-20', items: ['Commission tables on a phone are locked to the screen width, so By Account and By Month no longer slide side to side'] },
   { v: 26, date: '2026-12-20', items: ['Boxes and tables use more of the screen on a phone, on Today, Accounts, Sales and Commission', 'When you type in a pop-up (like typing CLEAR, or a note), it moves up above the keyboard so you can always see what you are typing'] },
