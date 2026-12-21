@@ -494,3 +494,6 @@ dialog.sheet { margin-bottom: var(--kb, 0px); max-height: calc(92vh - var(--kb, 
 .kpi span.up { color: var(--accent); }
 .kpi span.down { color: var(--bad); }
 .acct-stats { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; color: var(--muted); font-size: 14px; }
+
+/* v30 quote view */
+#qv-stage.qt-old { color: var(--bad); }

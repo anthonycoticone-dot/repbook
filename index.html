@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=29">
-<script src="guard.js?v=29"></script>
-<script src="app.js?v=29" defer></script>
+<link rel="stylesheet" href="style.css?v=30">
+<script src="guard.js?v=30"></script>
+<script src="app.js?v=30" defer></script>
 </head>
 <body>
 <header class="top">
@@ -558,6 +558,19 @@
   <div class="row-btns end">
     <button type="button" class="btn" id="sv-acct">Open Account</button>
     <button type="button" class="btn primary" id="sv-edit">Edit</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-qv" class="sheet" aria-labelledby="qv-name">
+  <div class="sheet-h"><div><h2 id="qv-name"></h2><span id="qv-date" class="hint"></span></div><button type="button" class="x" data-close aria-label="Close">×</button></div>
+  <div class="kpis two-only">
+    <div class="kpi"><small>Quote</small><b id="qv-amt"></b><span></span></div>
+    <div class="kpi"><small>Status</small><b id="qv-stage"></b><span id="qv-stage-s"></span></div>
+  </div>
+  <dl id="qv-fields" class="fields"></dl>
+  <div class="row-btns end">
+    <button type="button" class="btn" id="qv-acct">Open Account</button>
+    <button type="button" class="btn primary" id="qv-edit">Edit</button>
   </div>
 </dialog>
 

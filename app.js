@@ -6,6 +6,7 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 30, date: '2026-12-20', items: ['Tapping a quote now shows it first: customer, what it is for, the amount and how old it is. Tap Edit to change it', 'Charts on the Commission page are open the first time you look. Tap the chart button to hide one'] },
   { v: 29, date: '2026-12-20', items: ['The + menu now goes New Sale, New Quote, New Account, Log A Call, Log A Visit, Add A Note'] },
   { v: 28, date: '2026-12-20', items: ['Each account now shows its numbers at the top: sales and GP this year, how that compares with the same time last year, orders and average order, last order, the last 12 months, and open quotes'] },
   { v: 27, date: '2026-12-20', items: ['Commission tables on a phone are locked to the screen width, so By Account and By Month no longer slide side to side'] },
@@ -1238,14 +1239,14 @@ function drawDonut(rows, total) {
   box.append(svg, ul);
 }
 
-// Chart buttons: charts stay closed until you open them, and remember how you left them.
+// Chart buttons: charts start open (v30) and remember how you left them.
 const UIKEY = 'repbook.ui';
 let ui = { charts: {} };
 try { const u = JSON.parse(localStorage.getItem(UIKEY) || '{}'); if (u && typeof u.charts === 'object' && u.charts) ui.charts = u.charts; } catch (e) { /* keep defaults */ }
 function applyCharts() {
   document.querySelectorAll('.chart-tg').forEach((b) => {
     const k = b.dataset.chart;
-    const on = ui.charts[k] === true;
+    const on = ui.charts[k] !== false;
     $('cb-' + k).hidden = !on;
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
     b.classList.toggle('on', on);
@@ -1256,7 +1257,7 @@ function applyCharts() {
 }
 document.querySelectorAll('.chart-tg').forEach((b) => b.addEventListener('click', () => {
   const k = b.dataset.chart;
-  ui.charts[k] = ui.charts[k] !== true;
+  ui.charts[k] = ui.charts[k] === false;
   try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch (e) { /* fine, just won't be remembered */ }
   applyCharts();
 }));
@@ -3427,7 +3428,7 @@ function quoteItem(q, withName) {
   b.append(amt);
   const extra = [withName ? q.what : '', q.note].filter(Boolean).join(' · ');
   if (extra) b.append(el('span', 'card-sub', extra));
-  b.addEventListener('click', () => openQuote(q.id));
+  b.addEventListener('click', () => openQuoteView(q.id));
   li.append(b);
   return li;
 }
@@ -3454,6 +3455,32 @@ function renderQuotes() {
   $('qt-closed').replaceChildren(...(qtShowClosed ? closed.map((q) => quoteItem(q, true)) : []));
 }
 $('qt-more').addEventListener('click', () => { qtShowClosed = !qtShowClosed; renderQuotes(); });
+// Read-only look at one quote (v30). Edit opens the form.
+let qvId = null;
+function openQuoteView(id) {
+  const q = db.quotes.find((x) => x.id === id);
+  if (!q) return;
+  qvId = id;
+  $('qv-name').textContent = acctName(q.acct);
+  const age = daysSince(q.d);
+  $('qv-date').textContent = 'Quoted ' + dayLabel(q.d) + (q.stage === 'open' ? ' · ' + ageText(age).toLowerCase() : '');
+  $('qv-amt').textContent = q.amount == null ? 'No amount' : money(q.amount, Math.round(q.amount * 100) % 100 !== 0);
+  const st = $('qv-stage');
+  st.textContent = q.stage === 'won' ? 'Won' : q.stage === 'lost' ? 'Lost' : 'Open';
+  st.className = q.stage === 'open' && age >= 14 ? 'qt-old' : '';
+  $('qv-stage-s').textContent = q.stage === 'open' ? (age >= 14 ? 'Getting old, follow up' : '') : q.closed ? 'Closed ' + dayLabel(q.closed, true) : '';
+  const dl = $('qv-fields');
+  dl.replaceChildren();
+  const add = (label, val) => { if (!val) return; const d = el('div'); d.append(el('dt', null, label), el('dd', null, val)); dl.append(d); };
+  add('What It Is For', q.what || 'Not entered');
+  add('Note', q.note);
+  $('qv-acct').hidden = $('dlg-view').open && openId === q.acct;
+  const dlg = $('dlg-qv');
+  if (!dlg.open) dlg.showModal();
+}
+$('qv-edit').addEventListener('click', () => { $('dlg-qv').close(); openQuote(qvId); });
+$('qv-acct').addEventListener('click', () => { const q = db.quotes.find((x) => x.id === qvId); $('dlg-qv').close(); if (q) openView(q.acct); });
+
 function openQuote(id, acctId) {
   const f = $('f-qt');
   const q = id ? db.quotes.find((x) => x.id === id) : null;
