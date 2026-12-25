@@ -6,6 +6,11 @@ const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 32, date: '2026-12-25', items: [
+    'Entering only what you were paid (or a spiff) no longer wipes out the month: your logged sales still count until you type in final sales or GP',
+    'A sale with no GP entered no longer drags down the month\'s GP % and your rate. It\'s left out of the GP % and the month tells you how many sales are missing GP',
+    'A quarterly or yearly target bonus now shows even when the last month of the period had no sales'
+  ] },
   { v: 31, date: '2026-12-20', items: [
     'Commission now shows every month you\'ve logged sales for, straight away, marked "From logged sales". Tap the month to enter the final numbers from your pay statement',
     'Today explains your GP %: what rate the month pays, and how much more GP gets you to the next step. If a sale drops the month to a lower rate, RepBook tells you right then',
@@ -275,7 +280,7 @@ function quotaFor() {
 function periodTotal(m) {
   const P = quotaPeriod(m.month);
   let t = 0, n = 0;
-  for (const x of db.months.concat(liveMonths())) {
+  for (const x of allMonths()) {
     if (x.month >= m.month || quotaPeriod(x.month).key !== P.key) continue; // only months up to m
     const b = basisVal(x);
     if (b != null) { t += b; n++; }
@@ -287,7 +292,8 @@ function periodTotal(m) {
 const yearLabel = (startYear) => (db.settings.fyStart === 1 ? String(startYear) : 'FY' + String(startYear).slice(2) + '/' + String(startYear + 1).slice(2));
 
 /* ---------- Commission math ---------- */
-const gpPct = (m) => (m.sales && m.gp != null ? (m.gp / m.sales) * 100 : null);
+// gpSales (months from logged sales): sales that have a GP entered, so a sale missing its GP can't pull the % down (v32).
+const gpPct = (m) => { const s = m.gpSales != null ? m.gpSales : m.sales; return s && m.gp != null ? (m.gp / s) * 100 : null; };
 function rateFor(p) {
   const tiers = db.settings.tiers;
   let r = tiers[0].rate;
@@ -537,8 +543,9 @@ function acctMonths(a) {
 }
 function orderTotals(ym, acctId) {
   let sales = 0, gp = 0, n = 0;
-  for (const o of db.orders) if (o.d.startsWith(ym) && (!acctId || o.acct === acctId)) { sales += o.sale || 0; gp += o.gp || 0; n++; }
-  return { sales, gp, n };
+  let noGp = 0;
+  for (const o of db.orders) if (o.d.startsWith(ym) && (!acctId || o.acct === acctId)) { sales += o.sale || 0; gp += o.gp || 0; n++; if (o.gp == null) noGp++; }
+  return { sales, gp, n, noGp };
 }
 function gpIn(a, fromYm, toYm) {
   let s = 0;
@@ -983,26 +990,54 @@ function toast(text, ms) {
 const sortedMonths = () => [...db.months].sort((a, b) => (a.month < b.month ? -1 : 1));
 // Months with sales logged on the Sales tab but nothing typed in Commission (v31). Commission shows these
 // straight from the logged sales, marked "From logged sales", until the final numbers are entered.
-let liveCache = { db: null, rev: -1, list: [] };
-function liveMonths() {
-  if (liveCache.db === db && liveCache.rev === saveRev) return liveCache.list;
-  const list = [];
+let liveCache = { db: null, rev: -1, list: [], sums: new Map() };
+const noTotals = (m) => m.sales == null && m.gp == null;
+function liveData() {
+  if (liveCache.db === db && liveCache.rev === saveRev) return liveCache;
+  const sums = new Map();
   if (db.settings.trackSales) {
-    const typed = new Set(db.months.map((m) => m.month));
-    const sums = new Map();
     for (const o of db.orders) {
       const ym = o.d.slice(0, 7);
-      if (typed.has(ym)) continue;
-      const x = sums.get(ym) || { month: ym, sales: 0, gp: 0, bonus: null, paid: null, notes: '', live: true, n: 0 };
-      x.sales += o.sale || 0; x.gp += o.gp || 0; x.n++;
+      const x = sums.get(ym) || { sales: 0, gp: null, gpSales: 0, noGp: 0, n: 0 };
+      x.sales += o.sale || 0; x.n++;
+      if (o.gp != null) { x.gp = (x.gp || 0) + o.gp; x.gpSales += o.sale || 0; } else x.noGp++;
       sums.set(ym, x);
     }
-    list.push(...sums.values());
   }
-  liveCache = { db, rev: saveRev, list };
-  return list;
+  addBonusMonths(sums);
+  const typed = new Set(db.months.map((m) => m.month));
+  const list = [];
+  for (const [ym, x] of sums) if (!typed.has(ym)) list.push({ month: ym, bonus: null, paid: null, notes: '', live: true, ...x });
+  liveCache = { db, rev: saveRev, list, sums };
+  return liveCache;
 }
-const allMonths = () => db.months.concat(liveMonths()).sort((a, b) => (a.month < b.month ? -1 : 1));
+// A quarter or year quota pays out in the period's last month. If that month is over and had no sales, but the
+// quota was already beaten, add it as a zero month so the bonus isn't lost (v32).
+function addBonusMonths(sums) {
+  const st = db.settings, goal = quotaFor();
+  if (st.quotaPer === 'month' || !goal || !(st.bonusFlat || st.accelRate)) return;
+  const base = new Map();
+  for (const [ym, x] of sums) base.set(ym, basisVal(x));
+  for (const m of db.months) if (!noTotals(m)) base.set(m.month, basisVal(m));
+  const totals = new Map();
+  for (const [ym, b] of base) {
+    let end = ym;
+    while (!quotaPeriod(end).last) end = addMonths(end, 1);
+    totals.set(end, (totals.get(end) || 0) + (b || 0));
+  }
+  for (const [end, total] of totals) if (!base.has(end) && end < thisMonth() && total >= goal) sums.set(end, { sales: 0, gp: 0, gpSales: 0, noGp: 0, n: 0 });
+}
+const liveMonths = () => liveData().list;
+// A typed month with no sales or GP (just what you were paid, or a spiff) keeps using the logged sales (v32).
+function withLogged(m) {
+  const x = noTotals(m) ? liveData().sums.get(m.month) : null;
+  return x ? { ...m, ...x, logged: true } : m;
+}
+const typedMonth = (ym) => { const m = db.months.find((x) => x.month === ym); return m ? withLogged(m) : null; };
+const monthRow = (ym) => typedMonth(ym) || liveMonths().find((m) => m.month === ym) || null;
+const allMonths = () => db.months.map(withLogged).concat(liveMonths()).sort((a, b) => (a.month < b.month ? -1 : 1));
+
+const missingGp = (n) => plural(n, 'sale') + (n === 1 ? ' is' : ' are') + ' missing GP, so ' + (n === 1 ? 'it\'s' : 'they\'re') + ' left out of your GP %' + (db.settings.basis === 'gp' ? ' and commission' : '');
 
 function setKpi(id, text, sub, cls) {
   const b = $(id);
@@ -1078,7 +1113,9 @@ function renderCommission() {
     for (let j = i - 1; j >= 0; j--) if (rows[j].a != null) { before = rows[j].a; break; }
     const tr = el('tr');
     const td0 = el('td', null, monthLabel(m.month));
-    if (m.live) td0.append(el('span', 'note', (m.month === thisMonth() ? 'So far, f' : 'F') + 'rom ' + plural(m.n, 'logged sale') + '. Tap to enter final numbers'));
+    if (m.live) td0.append(el('span', 'note', m.n ? (m.month === thisMonth() ? 'So far, f' : 'F') + 'rom ' + plural(m.n, 'logged sale') + '. Tap to enter final numbers' : 'No sales. Added for your target bonus'));
+    else if (m.logged && m.n) td0.append(el('span', 'note', 'Sales and GP from ' + plural(m.n, 'logged sale')));
+    if (m.noGp) td0.append(el('span', 'note', missingGp(m.noGp)));
     if (m.notes) td0.append(el('span', 'note', m.notes));
     const bd = breakdown(m);
     const extra = bd ? bd.flat + bd.accel + bd.spiff : 0;
@@ -1163,11 +1200,11 @@ function renderQuarters(rows) {
   const groups = new Map();
   for (const r of rows) {
     const f = fiscal(r.m.month);
-    if (!groups.has(f.key)) groups.set(f.key, { f, sales: 0, gp: 0, hasS: false, hasG: false, c: 0, hasC: false, n: 0 });
+    if (!groups.has(f.key)) groups.set(f.key, { f, sales: 0, gpSales: 0, gp: 0, hasS: false, hasG: false, c: 0, hasC: false, n: 0 });
     const g = groups.get(f.key);
     g.n++;
     if (r.m.sales != null) { g.sales += r.m.sales; g.hasS = true; }
-    if (r.m.gp != null) { g.gp += r.m.gp; g.hasG = true; }
+    if (r.m.gp != null) { g.gp += r.m.gp; g.hasG = true; g.gpSales += r.m.gpSales != null ? r.m.gpSales : r.m.sales || 0; }
     if (r.a != null) { g.c += r.a; g.hasC = true; }
   }
   const tb = $('q-rows');
@@ -1181,7 +1218,7 @@ function renderQuarters(rows) {
     tr.append(td0);
     tr.append(el('td', 'num', g.hasS ? money(g.sales) : ''));
     tr.append(el('td', 'num', g.hasG ? money(g.gp) : ''));
-    tr.append(el('td', 'num', g.hasS && g.hasG && g.sales ? pct((g.gp / g.sales) * 100) : '—'));
+    tr.append(el('td', 'num', g.hasS && g.hasG && g.gpSales ? pct((g.gp / g.gpSales) * 100) : '—'));
     const older = list[i + 1];
     const td = el('td', 'num', g.hasC ? money(g.c) : '');
     if (g.hasC && older && older.hasC && g.n === 3) { const d = g.c - older.c; td.append(el('span', 'note ' + upDown(d), signed(d) + ' vs ' + quarterLabel(older.f))); }
@@ -1452,10 +1489,10 @@ function readMonth() {
   return { month: f.elements.month.value, sales: numOrNull(f.elements.sales.value), gp: numOrNull(f.elements.gp.value), bonus: numOrNull(f.elements.bonus.value), paid: numOrNull(f.elements.paid.value), notes: str(f.elements.notes.value, 500) };
 }
 function monPreview() {
-  const m = readMonth();
+  const m = withLogged(readMonth());
   const ot = isMonth(m.month) ? orderTotals(m.month) : { n: 0 };
-  $('f-mon-ord').textContent = ot.n ? 'Sales tab: ' + ot.n + (ot.n === 1 ? ' sale' : ' sales') + ' logged this month, ' + money(ot.sales) + ' with ' + money(ot.gp) + ' GP.' : '';
-  $('f-mon-use-row').hidden = !ot.n;
+  $('f-mon-ord').textContent = ot.n ? 'Sales tab: ' + ot.n + (ot.n === 1 ? ' sale' : ' sales') + ' logged this month, ' + money(ot.sales) + ' with ' + money(ot.gp) + ' GP.' + (ot.noGp ? ' ' + missingGp(ot.noGp) + '.' : '') + (m.logged ? ' These count until you type in sales or GP.' : '') : '';
+  $('f-mon-use-row').hidden = !ot.n || ot.noGp > 0; // totals with a GP missing would pull the GP % down (v32)
   const e = expected(m);
   const p = gpPct(m);
   const bd = breakdown(m);
@@ -1809,10 +1846,10 @@ $('f-ord').addEventListener('submit', async (e) => {
 });
 // The month a sale lands in, as Commission sees it: the typed-in month, or the logged sales (v31).
 function monthSnap(ym) {
-  const r = db.months.find((m) => m.month === ym) || liveMonths().find((m) => m.month === ym);
+  const r = monthRow(ym);
   if (!r) return null;
   const bd = breakdown(r);
-  return { typed: !r.live, p: gpPct(r), rate: rateFor(gpPct(r)), hit: !!(bd && bd.hit), flat: bd ? bd.flat : 0 };
+  return { typed: !r.live && !r.logged, p: gpPct(r), rate: rateFor(gpPct(r)), hit: !!(bd && bd.hit), flat: bd ? bd.flat : 0 };
 }
 // Say what a sale just did to the month: hit target, or moved the GP % step (why commission went down or up).
 function saleNews(ym, b, a) {
@@ -1886,17 +1923,18 @@ function buildReport(by, val) {
   box.append(el('p', 'pr-sub', 'Printed ' + dayLabel(todayStr()) + ' · ' + describePlan()));
 
   box.append(el('h2', null, 'Commission'));
-  const ms = months.map((ym) => db.months.find((m) => m.month === ym)).filter(Boolean);
+  const ms = months.map(typedMonth).filter(Boolean);
   if (ms.length) {
-    let tS = 0, tG = 0, tE = 0, tP = 0, hasP = false;
+    let tS = 0, tGS = 0, tG = 0, tE = 0, tP = 0, hasP = false;
     const rows = ms.map((m) => {
       const e = expected(m);
       tS += m.sales || 0; tG += m.gp || 0; tE += e || 0;
+      if (m.gp != null) tGS += m.gpSales != null ? m.gpSales : m.sales || 0;
       if (m.paid != null) { tP += m.paid; hasP = true; }
       const gap = m.paid != null && e != null ? m.paid - e : null;
       return { cells: [monthLabel(m.month), money(m.sales), money(m.gp), pct(gpPct(m)), money(e, true), m.paid == null ? 'Not yet' : money(m.paid, true), gap == null ? '' : Math.abs(gap) < 0.5 ? 'Even' : signed(gap, true)] };
     });
-    if (ms.length > 1) rows.push({ cls: 'tot', cells: ['Total', money(tS), money(tG), pct(tS ? (tG / tS) * 100 : null), money(tE, true), hasP ? money(tP, true) : '', ''] });
+    if (ms.length > 1) rows.push({ cls: 'tot', cells: ['Total', money(tS), money(tG), pct(tGS ? (tG / tGS) * 100 : null), money(tE, true), hasP ? money(tP, true) : '', ''] });
     box.append(rTable(['Month', 'Sales', 'GP', 'GP %', 'Expected', 'Paid', 'Diff'], rows, [1, 2, 3, 4, 5, 6]));
     if (basePay()) box.append(el('p', null, 'Base pay ' + money(basePay()) + ' a month. Total pay for the ' + ms.length + (ms.length === 1 ? ' month' : ' months') + ' entered: ' + money(ms.reduce((t, m) => t + (actual(m) || 0), 0) + basePay() * ms.length, true) + '.'));
     if (db.settings.target) {
@@ -2289,7 +2327,7 @@ function buildWorkbook() {
     { name: 'Sales', cols: [{ h: 'Date', t: 'date', w: 12 }, { h: 'Customer', w: 28 }, { h: 'Product Type', w: 20 }, { h: 'Sale', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'GP %', t: 'pct', w: 9 }, { h: 'PO Or Note', w: 24 }],
       rows: db.orders.slice().sort((x, y) => byDate(x.d, y.d)).map((o) => [o.d, acctName(o.acct), o.product, o.sale, o.gp, o.sale && o.gp != null ? o.gp / o.sale : null, o.note]) },
     { name: 'Commission', cols: [{ h: 'Month', t: 'month', w: 12 }, { h: 'Sales', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'GP %', t: 'pct', w: 9 }, { h: 'Expected', t: 'money', w: 14 }, { h: 'Paid', t: 'money', w: 14 }, { h: 'Paid Minus Expected', t: 'money', w: 20 }, { h: 'Bonus Or Spiff', t: 'money', w: 16 }, { h: 'Base Pay', t: 'money', w: 12 }, { h: 'Total Pay', t: 'money', w: 14 }, { h: 'Notes', w: 32 }],
-      rows: sortedMonths().map((m) => { const e = expected(m); const a = actual(m); return [m.month, m.sales, m.gp, m.sales && m.gp != null ? m.gp / m.sales : null, e, m.paid, m.paid != null && e != null ? m.paid - e : null, m.bonus, basePay() || null, a != null ? a + basePay() : null, m.notes]; }) },
+      rows: sortedMonths().map(withLogged).map((m) => { const e = expected(m); const a = actual(m); const p = gpPct(m); return [m.month, m.sales, m.gp, p != null ? p / 100 : null, e, m.paid, m.paid != null && e != null ? m.paid - e : null, m.bonus, basePay() || null, a != null ? a + basePay() : null, m.notes]; }) },
     { name: 'Sales By Account', cols: [{ h: 'Month', t: 'month', w: 12 }, { h: 'Account', w: 28 }, { h: 'Sales', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'From', w: 14 }],
       rows: db.accounts.flatMap((a) => acctMonths(a).map((x) => [x.month, a.name, x.sales, x.gp, x.src === 'orders' ? 'Sales tab' : 'Typed in'])).sort((x, y) => byDate(x[0], y[0]) || x[1].localeCompare(y[1])) },
     { name: 'History', cols: [{ h: 'Date', t: 'date', w: 12 }, { h: 'Type', w: 10 }, { h: 'Account', w: 28 }, { h: 'Note', w: 60 }],
@@ -2994,9 +3032,10 @@ function stepLine(row) {
   const p = gpPct(row);
   if (p == null || !row.sales || row.sales <= 0) return null;
   const rate = rateFor(p);
+  const gpS = row.gpSales != null ? row.gpSales : row.sales;
   const next = st.tiers.find((t) => t.from > p + 1e-9);
   if (next) {
-    const needGp = Math.max(1, (next.from / 100) * row.sales - row.gp);
+    const needGp = Math.max(1, (next.from / 100) * gpS - row.gp);
     const base = basisVal(row);
     const gain = commissionOn(st.basis === 'gp' ? row.gp + needGp : base, next.from) - commissionOn(base, p);
     return { warn: true, text: 'Month GP ' + pct2(p) + ', paid at ' + pct2(rate) + '. Reach ' + pct2(next.from) + ' GP for ' + pct2(next.rate) + ': ' + money(needGp) + ' more GP on the same sales, about +' + money(gain) + ' commission.' };
@@ -3045,14 +3084,14 @@ function renderToday() {
   box.append(head);
   const typed = db.months.find((m) => m.month === ym);
   const ot = orderTotals(ym);
-  const row = typed || (db.settings.trackSales && ot.n ? { month: ym, sales: ot.sales, gp: ot.gp } : null);
+  const row = monthRow(ym);
   if (!row) {
     box.append(el('p', 'hint tod-none', db.settings.trackSales ? 'Nothing logged this month yet. Tap + to log a sale.' : 'Nothing entered for this month yet. Add it in Commission.'));
   } else {
     const k = el('div', 'kpis two-only');
     const kpi = (label, val, sub) => { const d = el('div', 'kpi'); d.append(el('small', null, label), el('b', null, val), el('span', null, sub)); k.append(d); };
     const bv = basisVal(row);
-    kpi(basisWord() === 'GP' ? 'GP' : 'Sales', money(bv), typed ? 'From your Commission entry' : plural(ot.n, 'sale') + ' logged');
+    kpi(basisWord() === 'GP' ? 'GP' : 'Sales', money(bv), typed && !row.logged ? 'From your Commission entry' : plural(ot.n, 'sale') + ' logged');
     const ex = expected(row);
     const bd = breakdown(row);
     kpi('Commission', money(ex), ex == null ? 'Add GP to work it out' : bd && bd.flat ? 'Includes your ' + money(bd.flat) + ' target bonus' : 'Expected at your plan');
@@ -3061,6 +3100,7 @@ function renderToday() {
     const notes = el('ul', 'tod-notes');
     const sl = stepLine(row);
     if (sl) notes.append(el('li', sl.warn ? 'warn-note' : null, sl.text));
+    if (row.noGp) notes.append(el('li', 'warn-note', missingGp(row.noGp) + '.'));
     const pl = paceLine(bv || 0, db.settings.quotaPer === 'month' ? db.settings.target : null);
     if (pl) notes.append(el('li', null, pl));
     if (basePay() && ex != null) notes.append(el('li', null, 'With base pay: ' + money(ex + basePay()) + ' this month.'));
@@ -3437,8 +3477,7 @@ function renderCheckin() {
   let seen = '';
   try { seen = localStorage.getItem(CHKKEY) || ''; } catch (e) { /* none */ }
   const typed = db.months.find((m) => m.month === pm);
-  const ot = orderTotals(pm);
-  const row = typed || (db.settings.trackSales && ot.n ? { month: pm, sales: ot.sales, gp: ot.gp } : null);
+  const row = monthRow(pm);
   box.replaceChildren();
   // Nothing logged or entered for last month (like your first month on RepBook): no wrap-up (v31).
   if (seen === ym || !row || !(db.accounts.length || db.months.length) || tourEls) { box.hidden = true; return; }
@@ -3450,7 +3489,7 @@ function renderCheckin() {
     const bv = basisVal(row) || 0;
     const k = el('div', 'kpis two-only');
     const kpi = (label, val, sub) => { const d = el('div', 'kpi'); d.append(el('small', null, label), el('b', null, val), el('span', null, sub)); k.append(d); };
-    kpi(basisWord(), money(bv), goal ? (bv >= goal ? 'Target hit' : money(goal - bv) + ' short') : (typed ? 'From your Commission entry' : 'From sales logged'));
+    kpi(basisWord(), money(bv), goal ? (bv >= goal ? 'Target hit' : money(goal - bv) + ' short') : (typed && !row.logged ? 'From your Commission entry' : 'From sales logged'));
     const ex = expected(row);
     kpi('Commission', ex == null ? '—' : money(ex), ex == null ? 'Add GP to work it out' : 'At your plan');
     box.append(k);
