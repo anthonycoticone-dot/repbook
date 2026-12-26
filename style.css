@@ -456,6 +456,7 @@ body { padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 96px);
   .tbl th { padding: 8px 6px; }
   .tbl td { padding: 10px 6px; }
   .tbl .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+  .tbl .note.full { white-space: normal; }
   .tbl-q th:nth-child(2), .tbl-q td:nth-child(2), .tbl-q th:nth-child(4), .tbl-q td:nth-child(4) { display: none; }
   .tbl-mon th:nth-child(2), .tbl-mon td:nth-child(2), .tbl-mon th:nth-child(4), .tbl-mon td:nth-child(4),
   .tbl-mon th:nth-child(5), .tbl-mon td:nth-child(5), .tbl-mon th:nth-child(8), .tbl-mon td:nth-child(8) { display: none; }

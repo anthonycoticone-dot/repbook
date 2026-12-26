@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=32">
-<script src="guard.js?v=32"></script>
-<script src="app.js?v=32" defer></script>
+<link rel="stylesheet" href="style.css?v=33">
+<script src="guard.js?v=33"></script>
+<script src="app.js?v=33" defer></script>
 </head>
 <body>
 <header class="top">
@@ -30,6 +30,15 @@
   <section id="view-today" class="view" aria-labelledby="h-tod">
     <div class="view-head">
       <div><h1 id="h-tod">Today</h1><p id="tod-date" class="tod-date"></p></div>
+    </div>
+    <div id="tod-resc" class="panel tod-bak" role="alert" hidden>
+      <h2>Your Saved Data Couldn't Be Read</h2>
+      <p>RepBook couldn't read some or all of the data saved on this device. <span id="tod-resc-t"></span></p>
+      <div class="row-btns">
+        <button type="button" class="btn primary" id="tod-resc-go">Restore A Backup</button>
+        <button type="button" class="btn" id="tod-resc-get">Download Copy</button>
+        <button type="button" class="btn danger" id="tod-resc-del">Delete Copy</button>
+      </div>
     </div>
     <div id="tour-hi" class="panel tour-hi" hidden>
       <p><b>New To RepBook?</b> A two-minute tour shows you around.</p>
@@ -228,6 +237,12 @@
       <div class="row-btns"><button type="button" class="btn" id="prate-add">+ Add Product Rate</button></div>
       <div class="row-btns"><button type="button" class="btn primary" id="plan-save">Save Plan</button></div>
       <p id="plan-msg" class="msg" role="status"></p>
+      <div id="plan-past" hidden>
+        <h3 class="sub-h">Earlier Plans</h3>
+        <p class="hint">These months keep the plan they had when you changed it.</p>
+        <ul id="plan-past-list" class="hist"></ul>
+        <div class="row-btns"><button type="button" class="btn" id="plan-past-clear">Use Current Plan For Every Month</button></div>
+      </div>
     </div>
 
     <div class="panel" data-grp="target" hidden>
@@ -586,6 +601,24 @@
     <p class="msg err" id="f-tgt-err" role="alert"></p>
     <div class="row-btns end">
       <button type="button" class="btn" id="f-tgt-clear">No Target</button>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- When a plan change starts -->
+<dialog id="dlg-plan" class="sheet" aria-labelledby="f-plan-h">
+  <form id="f-plan" novalidate>
+    <div class="sheet-h"><h2 id="f-plan-h">When Does This Start?</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    <p class="hint">This changes what your commission is worked out from.</p>
+    <label class="field"><span>Use It For</span>
+      <select name="scope"><option value="from">A Start Month And Later</option><option value="all">Every Month (Fix A Mistake)</option></select>
+    </label>
+    <label class="field" id="f-plan-m"><span>Start Month</span><input name="month" type="month" required></label>
+    <p class="hint" id="f-plan-note" role="status"></p>
+    <p class="msg err" id="f-plan-err" role="alert"></p>
+    <div class="row-btns end">
       <button type="button" class="btn" data-close>Cancel</button>
       <button type="submit" class="btn primary">Save</button>
     </div>

@@ -3,9 +3,18 @@
 // All outside text is set with textContent, never innerHTML.
 
 const KEY = 'repbook.v1';
-const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false };
+const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false, planPast: [] };
+// The settings that make up the commission plan. db.settings holds the plan in force now; settings.planPast holds earlier ones,
+// oldest first, each with "until": the last month it covers.
+const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 33, date: '2026-12-25', items: [
+    'Changing your plan now asks which month it starts. Earlier months keep the plan they had, and Settings lists your earlier plans',
+    'If you have a draw you pay back, a finished month with no sales now adds the full draw to what you owe. Before, it was skipped',
+    'If RepBook can\'t read the data saved on your device, it keeps a copy and tells you on Today, so nothing gets saved over it',
+    'The printed report and the spreadsheet now include months that come only from sales you logged'
+  ] },
   { v: 32, date: '2026-12-25', items: [
     'Entering only what you were paid (or a spiff) no longer wipes out the month: your logged sales still count until you type in final sales or GP',
     'A sale with no GP entered no longer drags down the month\'s GP % and your rate. It\'s left out of the GP % and the month tells you how many sales are missing GP',
@@ -124,7 +133,7 @@ function cleanLog(list) {
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
 function clean(d) {
-  const out = { version: 3, accounts: [], months: [], orders: [], quotes: [], settings: { ...DEF_SETTINGS, tiers: DEF_SETTINGS.tiers.map((t) => ({ ...t })), prodRates: [], catalog: starterCatalog() } };
+  const out = { version: 3, accounts: [], months: [], orders: [], quotes: [], settings: { ...DEF_SETTINGS, tiers: DEF_SETTINGS.tiers.map((t) => ({ ...t })), prodRates: [], planPast: [], catalog: starterCatalog() } };
   if (!d || typeof d !== 'object') return out;
   if (Array.isArray(d.accounts)) {
     out.accounts = d.accounts.slice(0, 5000).filter((a) => a && typeof a === 'object').map((a) => ({
@@ -204,11 +213,51 @@ function clean(d) {
   if (s.drawType === 'non') out.settings.drawType = 'non';
   const fy = numOrNull(s.fyStart);
   if (fy && fy >= 1 && fy <= 12) out.settings.fyStart = Math.round(fy);
+  out.settings.planPast = cleanPast(s.planPast);
   return out;
 }
+// Earlier plans go through the same checks as the plan itself. One with no usable month or steps is dropped.
+function cleanPast(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const inR = (v, max) => { const n = numOrNull(v); return n != null && n >= 0 && n <= max; };
+  return list.filter((p) => p && isMonth(p.until) && p.until.slice(5) >= '01' && p.until.slice(5) <= '12' && Array.isArray(p.tiers)
+    && p.tiers.some((x) => x && inR(x.from, p.stepBy === 'amount' ? 1e9 : 100) && inR(x.rate, 100)) && !seen.has(p.until) && seen.add(p.until))
+    .map((p) => ({ ...planOf(clean({ settings: { ...p, planPast: null } }).settings), until: p.until }))
+    .sort((x, y) => (x.until < y.until ? -1 : 1)).slice(-240);
+}
+// Saved data that can't be read is copied, exactly as it was, to its own key before anything can save over it.
+// An earlier copy is never overwritten: a later one gets the next free key.
+const RESCUE = 'repbook.v1.rescued';
+const RESCUE_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => RESCUE + (i > 1 ? '.' + i : ''));
+let heldRaw = null; // unreadable text there was no room to copy: save() leaves it alone until the rep decides
+function rescued() {
+  try { return RESCUE_KEYS.map((k) => localStorage.getItem(k)).filter((t) => t != null); } catch (e) { return []; }
+}
+function rescue(raw) {
+  try {
+    if (rescued().includes(raw)) return true;
+    const k = RESCUE_KEYS.find((x) => localStorage.getItem(x) == null);
+    if (!k) return false;
+    localStorage.setItem(k, raw);
+    return localStorage.getItem(k) === raw;
+  } catch (e) { return false; }
+}
+function isBook(d) {
+  const obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  return obj(d) && (d.settings == null || obj(d.settings)) && (Array.isArray(d.accounts) || Array.isArray(d.months))
+    && ['accounts', 'months', 'orders', 'quotes'].every((k) => d[k] == null || (Array.isArray(d[k]) && d[k].every(obj)));
+}
+let loadBad = false;
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) return clean(JSON.parse(raw)); } catch (e) { /* fall through */ }
-  return clean(null);
+  heldRaw = null;
+  loadBad = false;
+  let raw = null, d = null, book = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { /* storage is off */ }
+  if (!raw) return clean(null);
+  try { d = JSON.parse(raw); book = clean(d); } catch (e) { /* unreadable */ }
+  if (!book || !isBook(d)) { loadBad = true; if (!rescue(raw)) heldRaw = raw; }
+  return book || clean(null);
 }
 let amCache = null;
 let db = load();
@@ -216,6 +265,11 @@ let saveRev = 0;
 function save() {
   amCache = null;
   saveRev++;
+  if (heldRaw != null && rescue(heldRaw)) heldRaw = null; // room has been freed since
+  if (heldRaw != null) {
+    ask('Not saved. RepBook couldn\'t read your earlier data and there\'s no room on this device to keep a copy of it. Download it first, then RepBook can save again.', { ok: 'Download Copy', no: 'Not Now' }).then((y) => { if (y) rescueDownload(); });
+    return;
+  }
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { ask('Could not save on this device. Storage may be full or turned off (private browsing).', { alone: true }); }
 }
@@ -260,9 +314,36 @@ function quarterLabel(f) {
   if (db.settings.fyStart === 1) return 'Q' + f.q + ' ' + f.startYear;
   return 'Q' + f.q + ' FY' + String(f.startYear).slice(2) + '/' + String(f.startYear + 1).slice(2);
 }
+/* ---------- Plan in force for a month ---------- */
+// A function, not a const: load() needs it before the script gets this far.
+function planOf(st) { return JSON.parse(JSON.stringify(Object.fromEntries(PLAN_KEYS.map((k) => [k, st[k]])))); }
+function planAt(ym) {
+  if (isMonth(ym)) for (const p of db.settings.planPast) if (ym <= p.until) return p;
+  return db.settings;
+}
+// The monthly target only changes pay when a bonus or extra rate is worked out from it. Otherwise it's just a goal: today's counts for every month.
+const usesTarget = (st) => !!(st.bonusFlat || st.accelRate) && (st.quotaPer === 'month' || !st.quota);
+const targetOf = (st) => (usesTarget(st) ? st.target : db.settings.target);
+// Do two plans always pay the same? Fields a plan doesn't use are left out.
+function samePlan(x, y) {
+  const key = (st) => JSON.stringify([st.basis, st.tiers.map((t) => [t.from, t.rate]), st.tiers.length > 1 && [st.stepBy, st.stepBy === 'amount' && st.stepMode],
+    st.bonusFlat || 0, st.accelRate || 0, st.basePay || 0, !!(st.bonusFlat || st.accelRate) && [st.quotaPer, st.quotaPer !== 'month' && st.quota ? st.quota : 0], usesTarget(st) && (st.target || 0),
+    st.draw || 0, !!st.draw && st.drawType, st.prodRates.map((p) => [p.p.toLowerCase(), p.rate]).sort((a, b) => (a[0] < b[0] ? -1 : 1))]);
+  return key(x) === key(y);
+}
+// Put a changed plan in force from month start on (null = every month). Earlier months keep what they had; later changes are replaced.
+function setPlan(next, start) {
+  const st = db.settings;
+  let past = [];
+  if (start) {
+    const until = addMonths(start, -1);
+    past = st.planPast.filter((p) => p.until < until).concat({ ...planOf(planAt(until)), until });
+  }
+  Object.assign(st, next);
+  st.planPast = past.filter((p, i) => !samePlan(p, past[i + 1] || st));
+}
 // Quota period for the bonus: the month itself, its fiscal quarter or its fiscal year.
-function quotaPeriod(ym) {
-  const per = db.settings.quotaPer;
+function quotaPeriod(ym, per = planAt(ym).quotaPer) {
   const [, mo] = ym.split('-').map(Number);
   const idx = (mo - db.settings.fyStart + 12) % 12;
   const f = fiscal(ym);
@@ -270,19 +351,20 @@ function quotaPeriod(ym) {
   if (per === 'year') return { key: 'Y' + f.startYear, last: idx === 11, label: yearLabel(f.startYear), n: 12 };
   return { key: ym, last: true, label: ym, n: 1 };
 }
-function quotaFor() {
-  const st = db.settings;
-  if (st.quotaPer === 'month') return st.target;
+function quotaFor(st = db.settings) {
+  const target = targetOf(st);
+  if (st.quotaPer === 'month') return target;
   if (st.quota) return st.quota;
-  return st.target ? st.target * (st.quotaPer === 'quarter' ? 3 : 12) : null;
+  return target ? target * (st.quotaPer === 'quarter' ? 3 : 12) : null;
 }
 // Basis total for the quota period that month m is in, using m (maybe unsaved) in place of its saved row.
+// Month m's plan sets the period and what is counted for all of it, so a plan change mid-quarter never mixes GP with sales.
 function periodTotal(m) {
-  const P = quotaPeriod(m.month);
+  const st = planAt(m.month), P = quotaPeriod(m.month);
   let t = 0, n = 0;
   for (const x of allMonths()) {
-    if (x.month >= m.month || quotaPeriod(x.month).key !== P.key) continue; // only months up to m
-    const b = basisVal(x);
+    if (x.month >= m.month || quotaPeriod(x.month, st.quotaPer).key !== P.key) continue; // only months up to m
+    const b = basisVal(x, st);
     if (b != null) { t += b; n++; }
   }
   const b = basisVal(m);
@@ -294,19 +376,18 @@ const yearLabel = (startYear) => (db.settings.fyStart === 1 ? String(startYear) 
 /* ---------- Commission math ---------- */
 // gpSales (months from logged sales): sales that have a GP entered, so a sale missing its GP can't pull the % down (v32).
 const gpPct = (m) => { const s = m.gpSales != null ? m.gpSales : m.sales; return s && m.gp != null ? (m.gp / s) * 100 : null; };
-function rateFor(p) {
-  const tiers = db.settings.tiers;
+function rateFor(p, st = db.settings) {
+  const tiers = st.tiers;
   let r = tiers[0].rate;
   if (p == null) return r;
   for (const t of tiers) if (p + 1e-9 >= t.from) r = t.rate;
   return r;
 }
-const basisWord = () => (db.settings.basis === 'gp' ? 'GP' : 'sales');
-const basisVal = (m) => (db.settings.basis === 'gp' ? m.gp : m.sales);
+const basisWord = (st = db.settings) => (st.basis === 'gp' ? 'GP' : 'sales');
+const basisVal = (m, st = planAt(m.month)) => (st.basis === 'gp' ? m.gp : m.sales);
 // Commission from the plan's steps only (no bonuses).
-function commissionOn(base, gpP) {
-  const st = db.settings;
-  if (st.stepBy !== 'amount') return (base * rateFor(gpP)) / 100;
+function commissionOn(base, gpP, st = db.settings) {
+  if (st.stepBy !== 'amount') return (base * rateFor(gpP, st)) / 100;
   const t = st.tiers;
   if (base <= 0) return (base * t[0].rate) / 100;
   if (st.stepMode === 'whole') {
@@ -327,7 +408,7 @@ function commissionOn(base, gpP) {
 function specialAdj(m, base, comm) {
   const none = { adj: 0, n: 0 };
   if (!isMonth(m.month) || !base || base <= 0) return none;
-  const st = db.settings;
+  const st = planAt(m.month);
   const accRate = new Map(db.accounts.filter((a) => a.rate != null && (!a.rateUntil || m.month <= a.rateUntil)).map((a) => [a.id, a.rate]));
   const prod = new Map((st.prodRates || []).map((x) => [x.p.toLowerCase(), x.rate]));
   if (!accRate.size && !prod.size) return none;
@@ -348,16 +429,16 @@ function specialAdj(m, base, comm) {
 }
 // Everything the plan says for a month: commission, target bonus, extra rate above target, and that month's bonus or spiff.
 function breakdown(m) {
-  const st = db.settings;
+  const st = planAt(m.month);
   const base = basisVal(m);
   const spiff = m.bonus != null ? m.bonus : 0;
   if (base == null) return m.bonus != null ? { comm: 0, hit: false, flat: 0, accel: 0, spiff, total: spiff, noBase: true } : null;
-  const plain = commissionOn(base, gpPct(m));
+  const plain = commissionOn(base, gpPct(m), st);
   const sp = specialAdj(m, base, plain);
   const comm = plain + sp.adj;
   // Bonus and extra rate: on the monthly target, or (quarter/year quota) in the last month of the period on the period total.
   let hit = false, flat = 0, accel = 0, quota = null;
-  const goal = isMonth(m.month) ? quotaFor() : null;
+  const goal = isMonth(m.month) ? quotaFor(st) : null;
   if (goal != null) {
     const pt = st.quotaPer === 'month' ? { P: { last: true }, total: base } : periodTotal(m);
     quota = { goal, total: pt.total, last: pt.P.last, label: pt.P.label };
@@ -375,71 +456,85 @@ function earned(m) {
   return b ? b.total : null;
 }
 // Draw: you get at least the draw. Recoverable: a short month adds to what you owe, paid back from later months above the draw.
-function applyDraw(e, bal) {
-  const d = db.settings.draw;
-  if (db.settings.drawType === 'non') return { pay: Math.max(e, d), bal: 0, added: 0, back: 0, topUp: Math.max(0, d - e) };
+// What's owed carries over a plan change. It only comes off commission in months with a recoverable draw.
+function applyDraw(e, bal, st) {
+  const d = st.draw;
+  if (!d) return { pay: e, bal, added: 0, back: 0, topUp: 0 };
+  if (st.drawType === 'non') return { pay: Math.max(e, d), bal, added: 0, back: 0, topUp: Math.max(0, d - e) };
   if (e < d) return { pay: d, bal: bal + d - e, added: d - e, back: 0, topUp: d - e };
   const back = Math.min(bal, e - d);
   return { pay: e - back, bal: bal - back, added: 0, back, topUp: 0 };
 }
-let drawCache = { db: null, rev: -1, list: [] };
+let drawCache = { db: null, rev: -1, now: '', list: [] };
 function drawRun() {
-  if (drawCache.db === db && drawCache.rev === saveRev) return drawCache.list;
+  const now = thisMonth();
+  if (drawCache.db === db && drawCache.rev === saveRev && drawCache.now === now) return drawCache.list;
   const list = [];
+  const rows = allMonths();
+  const have = new Set(rows.map((m) => m.month));
+  const owes = (st) => st.draw && st.drawType !== 'non';
+  // Finished months with nothing entered still paid the draw, so from the first month on they count as $0 earned.
+  const gaps = [];
+  if (rows.length) {
+    const floor = addMonths(now, -600); // a mistyped year can't add thousands of months
+    for (let ym = rows[0].month < floor ? floor : rows[0].month; ym < now; ym = addMonths(ym, 1)) if (!have.has(ym) && owes(planAt(ym))) gaps.push({ month: ym, gap: true });
+  }
   let bal = 0;
-  for (const m of allMonths()) {
-    const e = earned(m);
+  for (const m of rows.concat(gaps).sort((a, b) => (a.month < b.month ? -1 : 1))) {
+    const st = planAt(m.month);
+    // Same for a finished month where only a paid amount no bigger than the draw was typed in: that was the draw.
+    const zero = !!m.gap || (m.month < now && !!owes(st) && noTotals(m) && m.bonus == null && (m.paid == null || m.paid <= st.draw + 0.5));
+    const e = zero ? 0 : earned(m);
     if (e == null) { list.push({ month: m.month, before: bal, after: bal, r: null }); continue; }
-    const r = applyDraw(e, bal);
-    list.push({ month: m.month, before: bal, after: r.bal, r });
+    const r = applyDraw(e, bal, st);
+    list.push({ month: m.month, before: bal, after: r.bal, r, zero, gap: !!m.gap });
     bal = r.bal;
   }
-  drawCache = { db, rev: saveRev, list };
+  drawCache = { db, rev: saveRev, now, list };
   return list;
 }
 // Draw result for month m (may be unsaved): starts from what was owed after the saved months before it.
 function drawFor(m) {
-  if (!db.settings.draw || !isMonth(m.month)) return null;
+  const st = planAt(m.month);
+  if (!st.draw || !isMonth(m.month)) return null;
   const e = earned(m);
   if (e == null) return null;
   let before = 0;
   for (const x of drawRun()) if (x.month < m.month) before = x.after;
-  return { e, before, ...applyDraw(e, before) };
+  return { e, before, ...applyDraw(e, before, st) };
 }
 function drawOwed() {
-  if (!db.settings.draw || db.settings.drawType === 'non') return 0;
   const list = drawRun();
   return list.length ? list[list.length - 1].after : 0;
 }
 function expected(m) {
   const e = earned(m);
-  if (e == null || !db.settings.draw) return e;
-  return drawFor(m).pay;
+  const dw = e == null ? null : drawFor(m);
+  return dw ? dw.pay : e;
 }
-const basePay = () => db.settings.basePay || 0;
+const basePay = (st = db.settings) => st.basePay || 0;
 // What the rep actually got, or what they should get if not paid yet.
 const actual = (m) => (m.paid != null ? m.paid : expected(m));
-function describePlan() {
-  const st = db.settings;
+function describePlan(st = db.settings) {
   const t = st.tiers;
   let out;
-  if (t.length === 1) out = 'Your plan: ' + pct(t[0].rate, 2) + ' of ' + basisWord() + '.';
+  if (t.length === 1) out = 'Your plan: ' + pct(t[0].rate, 2) + ' of ' + basisWord(st) + '.';
   else if (st.stepBy === 'amount') {
-    out = 'Your plan: ' + t.map((x, i) => pct(x.rate, 2) + (i === 0 ? ' up to ' + money(t[1].from) : ' from ' + money(x.from))).join(', ') + ' of monthly ' + basisWord()
+    out = 'Your plan: ' + t.map((x, i) => pct(x.rate, 2) + (i === 0 ? ' up to ' + money(t[1].from) : ' from ' + money(x.from))).join(', ') + ' of monthly ' + basisWord(st)
       + (st.stepMode === 'whole' ? ', whole month at the step reached.' : ', each rate on the part above its step.');
   } else {
     const rates = t.map((x) => x.rate);
-    out = 'Your plan: ' + pct(Math.min(...rates), 2) + ' to ' + pct(Math.max(...rates), 2) + ' of ' + basisWord() + ', in ' + t.length + ' steps by GP %.';
+    out = 'Your plan: ' + pct(Math.min(...rates), 2) + ' to ' + pct(Math.max(...rates), 2) + ' of ' + basisWord(st) + ', in ' + t.length + ' steps by GP %.';
   }
   const goalWord = st.quotaPer === 'quarter' ? 'your quarterly quota' : st.quotaPer === 'year' ? 'your yearly quota' : 'target';
   if (st.bonusFlat) out += ' ' + money(st.bonusFlat) + ' bonus when you hit ' + goalWord + '.';
-  if (st.accelRate) out += ' Plus ' + pct(st.accelRate, 2) + ' on ' + basisWord() + ' above ' + goalWord + '.';
+  if (st.accelRate) out += ' Plus ' + pct(st.accelRate, 2) + ' on ' + basisWord(st) + ' above ' + goalWord + '.';
   if (st.basePay) out += ' Base pay ' + money(st.basePay) + ' a month.';
-  const nA = db.accounts.filter((a) => a.rate != null && (!a.rateUntil || a.rateUntil >= thisMonth())).length;
+  const nA = st !== db.settings ? 0 : db.accounts.filter((a) => a.rate != null && (!a.rateUntil || a.rateUntil >= thisMonth())).length;
   const nP = (st.prodRates || []).length;
   if (nA || nP) out += ' Special rates: ' + [nA ? nA + (nA === 1 ? ' account' : ' accounts') : '', nP ? nP + (nP === 1 ? ' product' : ' products') : ''].filter(Boolean).join(', ') + '.';
-  if (st.quotaPer !== 'month' && quotaFor() != null) out += ' Quota: ' + money(quotaFor()) + ' a ' + (st.quotaPer === 'quarter' ? 'quarter' : 'year') + ', paid in its last month.';
-  if ((st.bonusFlat || st.accelRate) && quotaFor() == null) out += ' Set a target to use the bonus.';
+  if (st.quotaPer !== 'month' && quotaFor(st) != null) out += ' Quota: ' + money(quotaFor(st)) + ' a ' + (st.quotaPer === 'quarter' ? 'quarter' : 'year') + ', paid in its last month.';
+  if ((st.bonusFlat || st.accelRate) && quotaFor(st) == null) out += ' Set a target to use the bonus.';
   if (st.draw) out += ' ' + money(st.draw) + ' draw a month' + (st.drawType === 'non' ? ', guaranteed.' : ', paid back from later commission.');
   return out;
 }
@@ -1014,18 +1109,20 @@ function liveData() {
 // A quarter or year quota pays out in the period's last month. If that month is over and had no sales, but the
 // quota was already beaten, add it as a zero month so the bonus isn't lost (v32).
 function addBonusMonths(sums) {
-  const st = db.settings, goal = quotaFor();
-  if (st.quotaPer === 'month' || !goal || !(st.bonusFlat || st.accelRate)) return;
-  const base = new Map();
-  for (const [ym, x] of sums) base.set(ym, basisVal(x));
-  for (const m of db.months) if (!noTotals(m)) base.set(m.month, basisVal(m));
-  const totals = new Map();
-  for (const [ym, b] of base) {
-    let end = ym;
-    while (!quotaPeriod(end).last) end = addMonths(end, 1);
-    totals.set(end, (totals.get(end) || 0) + (b || 0));
+  const pays = (st) => st.quotaPer !== 'month' && quotaFor(st) && (st.bonusFlat || st.accelRate);
+  if (![db.settings, ...db.settings.planPast].some(pays)) return;
+  const base = new Map(sums);
+  for (const m of db.months) if (!noTotals(m)) base.set(m.month, m);
+  // Every month that could close a period with sales in it.
+  const ends = new Set();
+  for (const ym of base.keys()) for (let i = 1; i < 12; i++) ends.add(addMonths(ym, i));
+  for (const end of ends) {
+    const st = planAt(end);
+    if (base.has(end) || end >= thisMonth() || !pays(st) || !quotaPeriod(end).last) continue;
+    let total = 0;
+    for (const [ym, x] of base) if (quotaPeriod(ym, st.quotaPer).key === quotaPeriod(end).key) total += basisVal(x, st) || 0;
+    if (total >= quotaFor(st)) sums.set(end, { sales: 0, gp: 0, gpSales: 0, noGp: 0, n: 0 });
   }
-  for (const [end, total] of totals) if (!base.has(end) && end < thisMonth() && total >= goal) sums.set(end, { sales: 0, gp: 0, gpSales: 0, noGp: 0, n: 0 });
 }
 const liveMonths = () => liveData().list;
 // A typed month with no sales or GP (just what you were paid, or a spiff) keeps using the logged sales (v32).
@@ -1037,7 +1134,12 @@ const typedMonth = (ym) => { const m = db.months.find((x) => x.month === ym); re
 const monthRow = (ym) => typedMonth(ym) || liveMonths().find((m) => m.month === ym) || null;
 const allMonths = () => db.months.map(withLogged).concat(liveMonths()).sort((a, b) => (a.month < b.month ? -1 : 1));
 
-const missingGp = (n) => plural(n, 'sale') + (n === 1 ? ' is' : ' are') + ' missing GP, so ' + (n === 1 ? 'it\'s' : 'they\'re') + ' left out of your GP %' + (db.settings.basis === 'gp' ? ' and commission' : '');
+// Where a month's figures come from, in words: the Commission page, the printed report and the spreadsheet all use this.
+const loggedNote = (m) => (m.live ? (m.n ? (m.month === thisMonth() ? 'So far, f' : 'F') + 'rom ' + plural(m.n, 'logged sale') : 'No sales. Added for your target bonus') : m.logged && m.n ? 'Sales and GP from ' + plural(m.n, 'logged sale') : '');
+const missingGp = (n, ym) => plural(n, 'sale') + (n === 1 ? ' is' : ' are') + ' missing GP, so ' + (n === 1 ? 'it\'s' : 'they\'re') + ' left out of your GP %' + (planAt(ym).basis === 'gp' ? ' and commission' : '');
+// A finished month that counts as $0 earned against a recoverable draw: month -> its drawRun entry.
+const drawZeros = () => new Map(drawRun().filter((x) => x.zero).map((x) => [x.month, x]));
+const drawNote = (x) => 'No sales, so ' + money(x.r.added) + ' of draw goes on what you owe';
 
 function setKpi(id, text, sub, cls) {
   const b = $(id);
@@ -1047,7 +1149,7 @@ function setKpi(id, text, sub, cls) {
   $(id + '-s').textContent = sub || '';
 }
 
-function bar(label, value, goal) {
+function bar(label, value, goal, word = basisWord()) {
   const w = el('div', 'goal');
   const p = goal ? value / goal : 0;
   const head = el('div', 'goal-h');
@@ -1057,7 +1159,7 @@ function bar(label, value, goal) {
   const fill = el('div', 'fill' + (p >= 1 ? ' done' : ''));
   fill.style.width = Math.min(100, Math.max(0, p * 100)) + '%';
   track.append(fill);
-  const foot = el('div', 'goal-f', money(value) + ' of ' + money(goal) + ' ' + basisWord() + (p < 1 ? ' · ' + money(goal - value) + ' to go' : ' · Target hit'));
+  const foot = el('div', 'goal-f', money(value) + ' of ' + money(goal) + ' ' + word + (p < 1 ? ' · ' + money(goal - value) + ' to go' : ' · Target hit'));
   w.append(head, track, foot);
   return w;
 }
@@ -1065,11 +1167,13 @@ function bar(label, value, goal) {
 function renderCommission() {
   $('plan-line').textContent = describePlan();
   const owed = drawOwed();
-  $('draw-line').hidden = !db.settings.draw;
+  const zeros = drawZeros();
+  $('draw-line').hidden = !db.settings.draw && owed <= 0.005;
   $('draw-line').replaceChildren();
+  if (!db.settings.draw && owed > 0.005) $('draw-line').append(document.createTextNode('Draw you still owe from an earlier plan: '), el('b', null, money(owed, true)), document.createTextNode('. Your plan has no draw now, so RepBook doesn\'t take it off your commission.'));
   if (db.settings.draw) {
-    if (db.settings.drawType === 'non') $('draw-line').textContent = 'Draw: ' + money(db.settings.draw) + ' a month guaranteed. Short months are topped up and never paid back.';
-    else if (owed > 0.005) { $('draw-line').append(document.createTextNode('Draw you still owe: ')); $('draw-line').append(el('b', null, money(owed, true))); $('draw-line').append(document.createTextNode('. It comes off commission above your ' + money(db.settings.draw) + ' draw.')); }
+    if (db.settings.drawType === 'non') $('draw-line').textContent = 'Draw: ' + money(db.settings.draw) + ' a month guaranteed. Short months are topped up and never paid back.' + (owed > 0.005 ? ' You still owe ' + money(owed, true) + ' from an earlier draw.' : '');
+    else if (owed > 0.005) { $('draw-line').append(document.createTextNode('Draw you still owe: ')); $('draw-line').append(el('b', null, money(owed, true))); $('draw-line').append(document.createTextNode('. It comes off commission above your ' + money(db.settings.draw) + ' draw.' + (zeros.size ? ' ' + plural(zeros.size, 'finished month') + ' with no sales ' + (zeros.size === 1 ? 'counts' : 'count') + ' as $0 earned, so the full draw was added.' : ''))); }
     else $('draw-line').textContent = 'Draw: nothing owed. You\'re ahead of your ' + money(db.settings.draw) + ' draw.';
   }
   const ms = allMonths();
@@ -1079,7 +1183,7 @@ function renderCommission() {
   // KPIs
   const latest = withA[withA.length - 1];
   const prev = withA[withA.length - 2];
-  if (latest) setKpi('k-latest', money(latest.a), monthLabel(latest.m.month) + (latest.m.paid != null ? ' · Paid' : latest.m.live ? (latest.m.month === thisMonth() ? ' so far' : '') + ' · From logged sales' : ' · Expected, not paid yet') + (basePay() ? ' · ' + money(latest.a + basePay()) + ' with base' : ''));
+  if (latest) setKpi('k-latest', money(latest.a), monthLabel(latest.m.month) + (latest.m.paid != null ? ' · Paid' : latest.m.live ? (latest.m.month === thisMonth() ? ' so far' : '') + ' · From logged sales' : ' · Expected, not paid yet') + (basePay(planAt(latest.m.month)) ? ' · ' + money(latest.a + basePay(planAt(latest.m.month))) + ' with base' : ''));
   else setKpi('k-latest', '—', 'No months yet');
   if (latest && prev && latest.m.live && latest.m.month === thisMonth()) setKpi('k-change', '—', MONTHS[Number(latest.m.month.slice(5)) - 1] + ' isn\'t over yet');
   else if (latest && prev) {
@@ -1091,7 +1195,8 @@ function renderCommission() {
     const fy = fiscal(latest.m.month).startYear;
     const inYr = withA.filter((r) => fiscal(r.m.month).startYear === fy);
     const ytd = inYr.reduce((s, r) => s + r.a, 0);
-    setKpi('k-ytd', money(ytd), inYr.length + (inYr.length === 1 ? ' month' : ' months') + ' in ' + yearLabel(fy) + (basePay() ? ' · ' + money(ytd + basePay() * inYr.length) + ' with base' : ''));
+    const ytdBase = inYr.reduce((s, r) => s + basePay(planAt(r.m.month)), 0);
+    setKpi('k-ytd', money(ytd), inYr.length + (inYr.length === 1 ? ' month' : ' months') + ' in ' + yearLabel(fy) + (ytdBase ? ' · ' + money(ytd + ytdBase) + ' with base' : ''));
     const paidRows = inYr.filter((r) => r.m.paid != null && r.e != null);
     if (paidRows.length) {
       const gap = paidRows.reduce((s, r) => s + (r.m.paid - r.e), 0);
@@ -1107,15 +1212,34 @@ function renderCommission() {
   // Months table
   const tb = $('mon-rows');
   tb.replaceChildren();
+  // Finished months with nothing entered, under a recoverable draw: shown so what you owe adds up. Left out of totals, targets and charts.
+  const gaps = [...zeros.values()].filter((x) => x.gap);
+  const addGaps = (after) => {
+    while (gaps.length && gaps[gaps.length - 1].month > after) {
+      const x = gaps.pop();
+      const tr = el('tr');
+      const td0 = el('td', null, monthLabel(x.month));
+      td0.append(el('span', 'note full', drawNote(x) + '. Tap to enter sales'));
+      tr.append(td0, el('td', 'num'), el('td', 'num'), el('td', 'num'), el('td', 'num', money(x.r.pay, true)), el('td', 'num muted', 'Not yet'), el('td', 'num'), el('td', 'num'));
+      tr.tabIndex = 0;
+      const openIt = () => { openMonth(null); $('f-mon').elements.month.value = x.month; monPreview(); };
+      tr.addEventListener('click', openIt);
+      tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openIt(); });
+      tb.append(tr);
+    }
+  };
   for (let i = rows.length - 1; i >= 0; i--) {
-    const { m, e, a } = rows[i];
+    const { m, a } = rows[i];
+    addGaps(m.month);
+    const zero = zeros.get(m.month);
+    const e = zero ? zero.r.pay : rows[i].e;
     let before = null;
     for (let j = i - 1; j >= 0; j--) if (rows[j].a != null) { before = rows[j].a; break; }
     const tr = el('tr');
     const td0 = el('td', null, monthLabel(m.month));
-    if (m.live) td0.append(el('span', 'note', m.n ? (m.month === thisMonth() ? 'So far, f' : 'F') + 'rom ' + plural(m.n, 'logged sale') + '. Tap to enter final numbers' : 'No sales. Added for your target bonus'));
-    else if (m.logged && m.n) td0.append(el('span', 'note', 'Sales and GP from ' + plural(m.n, 'logged sale')));
-    if (m.noGp) td0.append(el('span', 'note', missingGp(m.noGp)));
+    if (loggedNote(m)) td0.append(el('span', 'note', loggedNote(m) + (m.live && m.n ? '. Tap to enter final numbers' : '')));
+    if (zero) td0.append(el('span', 'note full', drawNote(zero)));
+    if (m.noGp) td0.append(el('span', 'note', missingGp(m.noGp, m.month)));
     if (m.notes) td0.append(el('span', 'note', m.notes));
     const bd = breakdown(m);
     const extra = bd ? bd.flat + bd.accel + bd.spiff : 0;
@@ -1165,12 +1289,13 @@ function capRows(id, n, word) {
 function renderTarget(rows) {
   const box = $('target-box');
   box.replaceChildren();
-  const qg = db.settings.quotaPer !== 'month' ? quotaFor() : null;
   const withQ = rows.filter((r) => basisVal(r.m) != null);
-  if (qg && withQ.length) {
-    const lastM = withQ[withQ.length - 1].m;
+  const lastM = withQ.length ? withQ[withQ.length - 1].m : null;
+  const qst = planAt(lastM && lastM.month);
+  const qg = qst.quotaPer !== 'month' ? quotaFor(qst) : null;
+  if (qg && lastM) {
     const pt = periodTotal(lastM);
-    box.append(bar(pt.P.label + ' Quota So Far (' + pt.n + ' of ' + pt.P.n + ' Months)', pt.total, qg));
+    box.append(bar(pt.P.label + ' Quota So Far (' + pt.n + ' of ' + pt.P.n + ' Months)', pt.total, qg, basisWord(qst)));
   }
   const goal = db.settings.target;
   if (!goal) {
@@ -1185,13 +1310,15 @@ function renderTarget(rows) {
   const withB = rows.filter((r) => basisVal(r.m) != null);
   if (!withB.length) { box.append(el('p', 'hint', 'Add a month to see how you track against ' + money(goal) + ' ' + basisWord() + ' a month.')); return; }
   const last = withB[withB.length - 1];
-  box.append(bar(monthLabel(last.m.month), basisVal(last.m), goal));
+  const goalOf = (r) => targetOf(planAt(r.m.month)) || 0;
+  const lastW = basisWord(planAt(last.m.month));
+  if (goalOf(last)) box.append(bar(monthLabel(last.m.month), basisVal(last.m), goalOf(last), lastW));
   const f = fiscal(last.m.month);
   const inQ = withB.filter((r) => fiscal(r.m.month).key === f.key);
-  box.append(bar(quarterLabel(f) + ' So Far (' + inQ.length + (inQ.length === 1 ? ' Month)' : ' Months)'), inQ.reduce((s, r) => s + basisVal(r.m), 0), goal * inQ.length));
+  if (goalOf(last)) box.append(bar(quarterLabel(f) + ' So Far (' + inQ.length + (inQ.length === 1 ? ' Month)' : ' Months)'), inQ.reduce((s, r) => s + basisVal(r.m), 0), inQ.reduce((s, r) => s + goalOf(r), 0), lastW));
   // Count finished months only: the month you're in isn't a miss yet (v31).
-  const done = withB.filter((r) => r.m.month < thisMonth()).slice(-12);
-  const hit = done.filter((r) => basisVal(r.m) >= goal).length;
+  const done = withB.filter((r) => r.m.month < thisMonth() && goalOf(r)).slice(-12);
+  const hit = done.filter((r) => basisVal(r.m) >= goalOf(r)).length;
   if (done.length === 1) box.append(el('p', 'hint', (hit ? 'Hit target in ' : 'Missed target in ') + MONTHS[Number(done[0].m.month.slice(5)) - 1] + '.'));
   else if (done.length) box.append(el('p', 'hint', 'Hit target in ' + hit + ' of the last ' + done.length + ' months.'));
 }
@@ -1200,9 +1327,11 @@ function renderQuarters(rows) {
   const groups = new Map();
   for (const r of rows) {
     const f = fiscal(r.m.month);
-    if (!groups.has(f.key)) groups.set(f.key, { f, sales: 0, gpSales: 0, gp: 0, hasS: false, hasG: false, c: 0, hasC: false, n: 0 });
+    if (!groups.has(f.key)) groups.set(f.key, { f, sales: 0, gpSales: 0, gp: 0, hasS: false, hasG: false, c: 0, hasC: false, n: 0, base: null, goal: 0 });
     const g = groups.get(f.key);
     g.n++;
+    g.goal += targetOf(planAt(r.m.month)) || 0;
+    if (basisVal(r.m) != null) g.base = (g.base || 0) + basisVal(r.m);
     if (r.m.sales != null) { g.sales += r.m.sales; g.hasS = true; }
     if (r.m.gp != null) { g.gp += r.m.gp; g.hasG = true; g.gpSales += r.m.gpSales != null ? r.m.gpSales : r.m.sales || 0; }
     if (r.a != null) { g.c += r.a; g.hasC = true; }
@@ -1210,7 +1339,6 @@ function renderQuarters(rows) {
   const tb = $('q-rows');
   tb.replaceChildren();
   const list = [...groups.values()].sort((a, b) => (a.f.key < b.f.key ? 1 : -1));
-  const goal = db.settings.target;
   list.forEach((g, i) => {
     const tr = el('tr', 'static');
     const td0 = el('td', null, quarterLabel(g.f));
@@ -1223,8 +1351,8 @@ function renderQuarters(rows) {
     const td = el('td', 'num', g.hasC ? money(g.c) : '');
     if (g.hasC && older && older.hasC && g.n === 3) { const d = g.c - older.c; td.append(el('span', 'note ' + upDown(d), signed(d) + ' vs ' + quarterLabel(older.f))); }
     tr.append(td);
-    const base = db.settings.basis === 'gp' ? (g.hasG ? g.gp : null) : (g.hasS ? g.sales : null);
-    tr.append(el('td', 'num ' + (goal && base != null ? (base >= goal * g.n ? 'up' : 'down') : ''), goal && base != null ? pct((base / (goal * g.n)) * 100, 0) : '—'));
+    const { goal, base } = g;
+    tr.append(el('td', 'num ' + (goal && base != null ? (base >= goal ? 'up' : 'down') : ''), goal && base != null ? pct((base / goal) * 100, 0) : '—'));
     tb.append(tr);
   });
   $('q-empty').hidden = list.length > 0;
@@ -1455,15 +1583,13 @@ function openTarget() {
   $('dlg-tgt').showModal();
   f.elements.target.focus();
 }
-$('f-tgt').addEventListener('submit', (e) => {
+$('f-tgt').addEventListener('submit', async (e) => {
   e.preventDefault();
   const raw = e.target.elements.target.value.trim();
   const v = numOrNull(raw);
   if (raw !== '' && (v == null || v < 0 || v > 1e9)) { $('f-tgt-err').textContent = 'Target doesn\'t look right: ' + raw; return; }
-  db.settings.target = raw === '' ? null : v;
-  save();
   $('dlg-tgt').close();
-  render();
+  if (await changePlan({ target: raw === '' ? null : v })) render();
 });
 $('f-tgt-clear').addEventListener('click', () => { $('f-tgt').elements.target.value = ''; });
 
@@ -1490,8 +1616,9 @@ function readMonth() {
 }
 function monPreview() {
   const m = withLogged(readMonth());
+  const st = planAt(m.month);
   const ot = isMonth(m.month) ? orderTotals(m.month) : { n: 0 };
-  $('f-mon-ord').textContent = ot.n ? 'Sales tab: ' + ot.n + (ot.n === 1 ? ' sale' : ' sales') + ' logged this month, ' + money(ot.sales) + ' with ' + money(ot.gp) + ' GP.' + (ot.noGp ? ' ' + missingGp(ot.noGp) + '.' : '') + (m.logged ? ' These count until you type in sales or GP.' : '') : '';
+  $('f-mon-ord').textContent = ot.n ? 'Sales tab: ' + ot.n + (ot.n === 1 ? ' sale' : ' sales') + ' logged this month, ' + money(ot.sales) + ' with ' + money(ot.gp) + ' GP.' + (ot.noGp ? ' ' + missingGp(ot.noGp, m.month) + '.' : '') + (m.logged ? ' These count until you type in sales or GP.' : '') : '';
   $('f-mon-use-row').hidden = !ot.n || ot.noGp > 0; // totals with a GP missing would pull the GP % down (v32)
   const e = expected(m);
   const p = gpPct(m);
@@ -1499,13 +1626,13 @@ function monPreview() {
   let why = '';
   if (bd && !bd.noBase) {
     const parts = [];
-    if (db.settings.stepBy === 'amount') parts.push(money(bd.comm, true) + ' commission on ' + money(basisVal(m)) + ' ' + basisWord());
-    else parts.push(pct(rateFor(p), 2) + ' of ' + basisWord() + (p != null ? ', at ' + pct(p) + ' GP' : ''));
+    if (st.stepBy === 'amount') parts.push(money(bd.comm, true) + ' commission on ' + money(basisVal(m)) + ' ' + basisWord(st));
+    else parts.push(pct(rateFor(p, st), 2) + ' of ' + basisWord(st) + (p != null ? ', at ' + pct(p) + ' GP' : ''));
     if (bd.flat) parts.push(money(bd.flat, true) + ' target bonus');
     if (bd.accel) parts.push(money(bd.accel, true) + ' above target');
     if (bd.spiff) parts.push(money(bd.spiff, true) + ' bonus or spiff');
     why = ' (' + parts.join(' + ') + ')';
-    if (bd.quota && db.settings.quotaPer !== 'month') {
+    if (bd.quota && st.quotaPer !== 'month') {
       why += bd.quota.last ? '. ' + bd.quota.label + ' total ' + money(bd.quota.total) + ' vs quota ' + money(bd.quota.goal) + (bd.hit ? ': hit' : ': not hit')
         : '. Quota bonus is worked out in the last month of ' + bd.quota.label + ' (' + money(bd.quota.total) + ' of ' + money(bd.quota.goal) + ' so far)';
     }
@@ -1513,12 +1640,12 @@ function monPreview() {
   }
   const dw = drawFor(m);
   if (dw) {
-    if (db.settings.drawType === 'non') why += dw.topUp ? '. Under your ' + money(db.settings.draw) + ' guaranteed draw, so you get the draw' : '';
-    else if (dw.added) why += '. Earned ' + money(dw.e, true) + ', under your ' + money(db.settings.draw) + ' draw: you get the draw and ' + money(dw.added, true) + ' goes on what you owe (now ' + money(dw.bal, true) + ')';
+    if (st.drawType === 'non') why += dw.topUp ? '. Under your ' + money(st.draw) + ' guaranteed draw, so you get the draw' : '';
+    else if (dw.added) why += '. Earned ' + money(dw.e, true) + ', under your ' + money(st.draw) + ' draw: you get the draw and ' + money(dw.added, true) + ' goes on what you owe (now ' + money(dw.bal, true) + ')';
     else if (dw.back) why += '. Earned ' + money(dw.e, true) + ': ' + money(dw.back, true) + ' kept to pay back your draw (still owed: ' + money(dw.bal, true) + ')';
   }
-  $('f-mon-prev').textContent = e == null ? 'Enter your ' + basisWord() + ' to see what you should be paid.'
-    : 'Expected: ' + money(e, true) + why + (basePay() ? '. With base pay: ' + money(e + basePay(), true) + '.' : '');
+  $('f-mon-prev').textContent = e == null ? 'Enter your ' + basisWord(st) + ' to see what you should be paid.'
+    : 'Expected: ' + money(e, true) + why + (basePay(st) ? '. With base pay: ' + money(e + basePay(st), true) + '.' : '');
   const g = $('f-mon-gap');
   g.classList.remove('down');
   if (m.paid == null || e == null) { g.textContent = ''; return; }
@@ -1849,17 +1976,17 @@ function monthSnap(ym) {
   const r = monthRow(ym);
   if (!r) return null;
   const bd = breakdown(r);
-  return { typed: !r.live && !r.logged, p: gpPct(r), rate: rateFor(gpPct(r)), hit: !!(bd && bd.hit), flat: bd ? bd.flat : 0 };
+  return { typed: !r.live && !r.logged, p: gpPct(r), rate: rateFor(gpPct(r), planAt(ym)), hit: !!(bd && bd.hit), flat: bd ? bd.flat : 0 };
 }
 // Say what a sale just did to the month: hit target, or moved the GP % step (why commission went down or up).
 function saleNews(ym, b, a) {
   if (!a || a.typed) return;
   const mn = MONTHS[Number(ym.slice(5)) - 1];
-  if (a.hit && !(b && b.hit) && db.settings.quotaPer === 'month') {
+  if (a.hit && !(b && b.hit) && planAt(ym).quotaPer === 'month') {
     toast('Target hit for ' + mn + '!' + (a.flat ? ' Your ' + money(a.flat) + ' bonus is in.' : ''), 6000);
     return;
   }
-  const steps = db.settings.stepBy !== 'amount' && db.settings.tiers.length > 1;
+  const steps = planAt(ym).stepBy !== 'amount' && planAt(ym).tiers.length > 1;
   if (!steps || !b || b.p == null || a.p == null || a.rate === b.rate) return;
   if (a.rate < b.rate) toast('This sale took ' + mn + '\'s GP to ' + pct2(a.p) + ', so the month now pays ' + pct2(a.rate) + ' instead of ' + pct2(b.rate) + '. Today shows what gets it back.', 8000);
   else toast(mn + '\'s GP is up to ' + pct2(a.p) + ': the month now pays ' + pct2(a.rate) + '.', 6000);
@@ -1876,7 +2003,7 @@ $('f-ord-del').addEventListener('click', async () => {
 /* ---------- Print a report ---------- */
 function periodOptions(by) {
   const months = new Set([thisMonth()]);
-  db.months.forEach((m) => months.add(m.month));
+  allMonths().forEach((m) => months.add(m.month));
   db.orders.forEach((o) => months.add(o.d.slice(0, 7)));
   db.accounts.forEach((a) => { a.sales.forEach((x) => months.add(x.month)); a.log.forEach((l) => months.add(l.d.slice(0, 7))); });
   const list = [...months].sort().reverse();
@@ -1907,6 +2034,13 @@ function rTable(heads, rows, nums) {
   t.append(thead, tb);
   return t;
 }
+// The plan for these months. If it changed part way, say which plan covers which months.
+function planLines(months) {
+  const plans = [];
+  months.forEach((ym) => { const p = planAt(ym); if (!plans.some((x) => x.p === p)) plans.push({ p, from: ym }); });
+  if (plans.length === 1) return describePlan(plans[0].p);
+  return plans.map((x) => 'Plan from ' + monthLabel(x.from) + ': ' + describePlan(x.p).replace(/^Your plan: /, '')).join(' ');
+}
 function buildReport(by, val) {
   let months, title;
   if (by === 'month') { months = [val]; title = monthLabel(val); }
@@ -1920,29 +2054,35 @@ function buildReport(by, val) {
   const box = $('print-area');
   box.replaceChildren();
   box.append(el('h1', null, 'RepBook Report · ' + title));
-  box.append(el('p', 'pr-sub', 'Printed ' + dayLabel(todayStr()) + ' · ' + describePlan()));
+  box.append(el('p', 'pr-sub', 'Printed ' + dayLabel(todayStr()) + ' · ' + planLines(months)));
 
   box.append(el('h2', null, 'Commission'));
-  const ms = months.map(typedMonth).filter(Boolean);
+  const ms = months.map(monthRow).filter(Boolean);
+  const zeros = drawZeros();
+  const expZ = (m) => (zeros.has(m.month) ? zeros.get(m.month).r.pay : expected(m));
   if (ms.length) {
     let tS = 0, tGS = 0, tG = 0, tE = 0, tP = 0, hasP = false;
     const rows = ms.map((m) => {
-      const e = expected(m);
+      const e = expZ(m);
       tS += m.sales || 0; tG += m.gp || 0; tE += e || 0;
       if (m.gp != null) tGS += m.gpSales != null ? m.gpSales : m.sales || 0;
       if (m.paid != null) { tP += m.paid; hasP = true; }
       const gap = m.paid != null && e != null ? m.paid - e : null;
-      return { cells: [monthLabel(m.month), money(m.sales), money(m.gp), pct(gpPct(m)), money(e, true), m.paid == null ? 'Not yet' : money(m.paid, true), gap == null ? '' : Math.abs(gap) < 0.5 ? 'Even' : signed(gap, true)] };
+      return { cells: [[monthLabel(m.month), loggedNote(m), zeros.has(m.month) ? drawNote(zeros.get(m.month)) : '', m.noGp ? missingGp(m.noGp, m.month) : ''].filter(Boolean).join(' · '), money(m.sales), money(m.gp), pct(gpPct(m)), money(e, true), m.paid == null ? 'Not yet' : money(m.paid, true), gap == null ? '' : Math.abs(gap) < 0.5 ? 'Even' : signed(gap, true)] };
     });
     if (ms.length > 1) rows.push({ cls: 'tot', cells: ['Total', money(tS), money(tG), pct(tGS ? (tG / tGS) * 100 : null), money(tE, true), hasP ? money(tP, true) : '', ''] });
     box.append(rTable(['Month', 'Sales', 'GP', 'GP %', 'Expected', 'Paid', 'Diff'], rows, [1, 2, 3, 4, 5, 6]));
-    if (basePay()) box.append(el('p', null, 'Base pay ' + money(basePay()) + ' a month. Total pay for the ' + ms.length + (ms.length === 1 ? ' month' : ' months') + ' entered: ' + money(ms.reduce((t, m) => t + (actual(m) || 0), 0) + basePay() * ms.length, true) + '.'));
-    if (db.settings.target) {
+    const bases = ms.map((m) => basePay(planAt(m.month)));
+    const baseSum = bases.reduce((t, b) => t + b, 0);
+    if (baseSum) box.append(el('p', null, (bases.every((b) => b === bases[0]) ? 'Base pay ' + money(bases[0]) + ' a month.' : 'Base pay ' + money(baseSum) + ' in all.') + ' Total pay for the ' + ms.length + (ms.length === 1 ? ' month' : ' months') + ' above: ' + money(ms.reduce((t, m) => t + (actual(m) || 0), 0) + baseSum, true) + '.'));
+    const goal = months.reduce((t, ym) => t + (targetOf(planAt(ym)) || 0), 0);
+    if (goal) {
       const base = ms.reduce((t, m) => t + (basisVal(m) || 0), 0);
-      const goal = db.settings.target * months.length;
-      box.append(el('p', null, 'Target: ' + money(base) + ' of ' + money(goal) + ' ' + basisWord() + ' (' + pct((base / goal) * 100, 0) + ')' + (ms.length < months.length ? ', with ' + ms.length + ' of ' + months.length + ' months entered' : '') + '.'));
+      const words = [...new Set(months.map((ym) => basisWord(planAt(ym))))].join(' and ');
+      box.append(el('p', null, 'Target: ' + money(base) + ' of ' + money(goal) + ' ' + words + ' (' + pct((base / goal) * 100, 0) + ')' + (ms.length < months.length ? ', with ' + ms.length + ' of ' + months.length + ' months counted' : '') + '.'));
     }
-  } else box.append(el('p', null, 'No commission months entered for this period.'));
+  } else box.append(el('p', null, 'No commission months for this period.'));
+  months.filter((ym) => zeros.has(ym) && zeros.get(ym).gap).forEach((ym) => box.append(el('p', null, monthLabel(ym) + ': ' + drawNote(zeros.get(ym)).replace(/^No/, 'no') + '. Not in the table above.')));
 
   box.append(el('h2', null, 'Sales By Account'));
   const accRows = db.accounts.map((a) => {
@@ -2021,6 +2161,7 @@ function renderSettings() {
   $('set-accel').value = db.settings.accelRate == null ? '' : db.settings.accelRate;
   $('set-base').value = db.settings.basePay == null ? '' : db.settings.basePay;
   drawTiers();
+  drawPast();
   fillPrint();
   renderVersions();
   drawCatalog();
@@ -2150,7 +2291,81 @@ $('set-stepmode').addEventListener('change', drawTiers);
 $('set-qper').addEventListener('change', drawTiers);
 $('set-drawtype').addEventListener('change', drawTiers);
 $('set-basis').addEventListener('change', drawTiers);
-$('plan-save').addEventListener('click', () => {
+/* When a plan change starts: asked only if there are finished months it would change. */
+const hasPast = () => allMonths().some((m) => m.month < thisMonth()) || db.orders.some((o) => o.d.slice(0, 7) < thisMonth());
+let startDone = null;
+function startNote() {
+  const f = $('f-plan').elements, ym = f.month.value, past = db.settings.planPast;
+  const all = f.scope.value === 'all';
+  $('f-plan-m').hidden = all;
+  $('f-plan-err').textContent = '';
+  let t = '';
+  if (all) t = 'Every month is worked out again with this plan' + (past.length ? ', and your earlier plans are removed' : '') + '. Use this if your plan was typed in wrong.';
+  else if (isMonth(ym)) {
+    const gone = past.filter((p) => p.until >= ym).map((p) => monthLabel(addMonths(p.until, 1)));
+    t = 'Months before ' + monthLabel(ym) + ' keep the plan they had.' + (gone.length ? ' This replaces the plan ' + (gone.length === 1 ? 'change' : 'changes') + ' you made from ' + gone.join(', ') + '.'
+      : past.length ? ' The plan you have now started ' + monthLabel(addMonths(past[past.length - 1].until, 1)) + '.' : '');
+  }
+  $('f-plan-note').textContent = t;
+}
+// -> the start month, 'all' for every month, or null if they cancelled.
+function askStart() {
+  const f = $('f-plan').elements;
+  f.scope.value = 'from';
+  f.month.value = f.month.max = thisMonth();
+  startNote();
+  $('dlg-plan').showModal();
+  return new Promise((res) => { startDone = res; });
+}
+$('f-plan').addEventListener('input', startNote);
+$('f-plan').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target.elements, ym = f.month.value;
+  if (f.scope.value !== 'all') {
+    if (!isMonth(ym) || ym.slice(5) < '01' || ym.slice(5) > '12') { $('f-plan-err').textContent = 'Pick the month the plan starts.'; f.month.focus(); return; }
+    if (ym > thisMonth()) { $('f-plan-err').textContent = 'Pick this month or an earlier one. For a plan that starts later, change it here once that month begins.'; f.month.focus(); return; }
+  }
+  const done = startDone;
+  startDone = null;
+  $('dlg-plan').close();
+  if (done) done(f.scope.value === 'all' ? 'all' : ym);
+});
+$('dlg-plan').addEventListener('close', () => {
+  if (!startDone || $('dlg-plan').open) return;
+  const done = startDone;
+  startDone = null;
+  done(null);
+});
+// Save changed plan settings. -> the start month, 'all', or null if they cancelled and nothing was saved.
+async function changePlan(next) {
+  let start = 'all';
+  if (samePlan({ ...db.settings, ...next }, db.settings)) Object.assign(db.settings, next);
+  else {
+    if (hasPast()) start = await askStart();
+    if (!start) return null;
+    setPlan(next, start === 'all' ? null : start);
+  }
+  save();
+  return start;
+}
+function drawPast() {
+  const past = db.settings.planPast;
+  $('plan-past').hidden = !past.length;
+  $('plan-past-list').replaceChildren(...past.map((p, i) => {
+    const li = el('li');
+    li.append(el('b', null, (i ? monthLabel(addMonths(past[i - 1].until, 1)) + ' To ' : 'Up To ') + monthLabel(p.until)), el('p', null, describePlan(p).replace(/^Your plan: /, '')));
+    return li;
+  }));
+}
+$('plan-past-clear').addEventListener('click', async () => {
+  if (!(await ask('Use the plan you have now for every month? Your earlier plans are removed, and what past months should have paid is worked out again.', { ok: 'Use For Every Month', danger: true }))) return;
+  setPlan({}, null);
+  save();
+  drawPast();
+  $('plan-msg').classList.remove('err');
+  $('plan-msg').textContent = 'Done. Every month now uses this plan: ' + describePlan().replace(/^Your plan: /, '');
+});
+$('plan-save').addEventListener('click', async () => {
   const msg = $('plan-msg');
   msg.classList.remove('err');
   const byAmt = stepByDraft() === 'amount';
@@ -2173,23 +2388,24 @@ $('plan-save').addEventListener('click', () => {
   const pr = draftProd.map((x) => ({ p: String(x.p || '').trim(), rate: numOrNull(x.rate) })).filter((x) => x.p || x.rate != null);
   if (pr.some((x) => !x.p || x.rate == null || x.rate < 0 || x.rate > 100)) { msg.classList.add('err'); msg.textContent = 'Every product rate needs a product and a rate between 0 and 100.'; return; }
   if (new Set(pr.map((x) => x.p.toLowerCase())).size !== pr.length) { msg.classList.add('err'); msg.textContent = 'The same product is in there twice.'; return; }
-  db.settings.prodRates = pr;
-  db.settings.tiers = t.sort((a, b) => a.from - b.from);
-  if (byAmt) db.settings.tiers[0].from = 0;
-  db.settings.stepBy = byAmt ? 'amount' : 'gpPct';
-  db.settings.stepMode = $('set-stepmode').value === 'whole' ? 'whole' : 'above';
-  db.settings.quotaPer = ['quarter', 'year'].includes($('set-qper').value) ? $('set-qper').value : 'month';
-  db.settings.drawType = $('set-drawtype').value === 'non' ? 'non' : 'rec';
-  Object.assign(db.settings, ex);
-  db.settings.basis = $('set-basis').value === 'sales' ? 'sales' : 'gp';
-  save();
+  t.sort((a, b) => a.from - b.from);
+  if (byAmt) t[0].from = 0;
+  const start = await changePlan({
+    ...ex, prodRates: pr, tiers: t,
+    stepBy: byAmt ? 'amount' : 'gpPct',
+    stepMode: $('set-stepmode').value === 'whole' ? 'whole' : 'above',
+    quotaPer: ['quarter', 'year'].includes($('set-qper').value) ? $('set-qper').value : 'month',
+    drawType: $('set-drawtype').value === 'non' ? 'non' : 'rec',
+    basis: $('set-basis').value === 'sales' ? 'sales' : 'gp'
+  });
+  if (!start) { msg.textContent = 'Not saved. Tap Save Plan when you\'re ready.'; return; }
   renderSettings();
-  msg.textContent = 'Saved. ' + describePlan() + ' Expected amounts were recalculated; what you were paid stays as you typed it.';
+  msg.textContent = 'Saved. ' + describePlan() + (start === 'all' ? ' Expected amounts were recalculated; what you were paid stays as you typed it.' : ' It starts ' + monthLabel(start) + '. Earlier months keep the plan they had.');
 });
-$('set-target').addEventListener('change', (e) => {
+$('set-target').addEventListener('change', async (e) => {
   const v = numOrNull(e.target.value);
-  db.settings.target = v != null && v > 0 ? v : null;
-  save();
+  await changePlan({ target: v != null && v > 0 ? v : null });
+  drawPast();
   e.target.value = db.settings.target == null ? '' : db.settings.target;
 });
 $('set-fy').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 1 && v <= 12) { db.settings.fyStart = v; save(); } });
@@ -2321,13 +2537,15 @@ function zipFiles(files) {
 function buildWorkbook() {
   const end = latestMonth();
   const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const zeros = drawZeros();
   const sheets = [
     { name: 'Accounts', cols: [{ h: 'Name', w: 28 }, { h: 'Type', w: 10 }, { h: 'Main Contact', w: 22 }, { h: 'Phone', w: 16 }, { h: 'Email', w: 26 }, { h: 'Address', w: 32 }, { h: 'What They Do', w: 32 }, { h: 'What They Buy', w: 28 }, { h: 'Competitor Supplier', w: 24 }, { h: 'Last Contacted', t: 'date', w: 14 }, { h: 'Last Visit', t: 'date', w: 14 }, { h: 'Next Follow-Up', t: 'date', w: 14 }, { h: 'Follow-Up Type', w: 14 }, { h: 'Follow-Up About', w: 28 }, { h: 'GP Last 12 Months', t: 'money', w: 18 }, { h: 'Notes', w: 40 }],
       rows: db.accounts.slice().sort((a, b) => a.name.localeCompare(b.name)).map((a) => [a.name, a.kind, a.contact, a.phone, a.email, a.address, a.what, a.buys, a.supplier, a.last, lastVisit(a), a.next, a.next ? TYPE_WORD[a.nextType] : '', a.nextNote, gp12(a, end), a.notes]) },
     { name: 'Sales', cols: [{ h: 'Date', t: 'date', w: 12 }, { h: 'Customer', w: 28 }, { h: 'Product Type', w: 20 }, { h: 'Sale', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'GP %', t: 'pct', w: 9 }, { h: 'PO Or Note', w: 24 }],
       rows: db.orders.slice().sort((x, y) => byDate(x.d, y.d)).map((o) => [o.d, acctName(o.acct), o.product, o.sale, o.gp, o.sale && o.gp != null ? o.gp / o.sale : null, o.note]) },
     { name: 'Commission', cols: [{ h: 'Month', t: 'month', w: 12 }, { h: 'Sales', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'GP %', t: 'pct', w: 9 }, { h: 'Expected', t: 'money', w: 14 }, { h: 'Paid', t: 'money', w: 14 }, { h: 'Paid Minus Expected', t: 'money', w: 20 }, { h: 'Bonus Or Spiff', t: 'money', w: 16 }, { h: 'Base Pay', t: 'money', w: 12 }, { h: 'Total Pay', t: 'money', w: 14 }, { h: 'Notes', w: 32 }],
-      rows: sortedMonths().map(withLogged).map((m) => { const e = expected(m); const a = actual(m); const p = gpPct(m); return [m.month, m.sales, m.gp, p != null ? p / 100 : null, e, m.paid, m.paid != null && e != null ? m.paid - e : null, m.bonus, basePay() || null, a != null ? a + basePay() : null, m.notes]; }) },
+      rows: allMonths().map((m) => { const z = zeros.get(m.month); const e = z ? z.r.pay : expected(m); const a = actual(m); const p = gpPct(m); const bp = basePay(planAt(m.month)); return [m.month, m.sales, m.gp, p != null ? p / 100 : null, e, m.paid, m.paid != null && e != null ? m.paid - e : null, m.bonus, bp || null, a != null ? a + bp : null, [m.notes, loggedNote(m), z ? drawNote(z) : '', m.noGp ? missingGp(m.noGp, m.month) : ''].filter(Boolean).join(' · ')]; })
+        .concat([...zeros.values()].filter((x) => x.gap).map((x) => [x.month, null, null, null, x.r.pay, null, null, null, basePay(planAt(x.month)) || null, null, drawNote(x)])).sort((x, y) => byDate(x[0], y[0])) },
     { name: 'Sales By Account', cols: [{ h: 'Month', t: 'month', w: 12 }, { h: 'Account', w: 28 }, { h: 'Sales', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'From', w: 14 }],
       rows: db.accounts.flatMap((a) => acctMonths(a).map((x) => [x.month, a.name, x.sales, x.gp, x.src === 'orders' ? 'Sales tab' : 'Typed in'])).sort((x, y) => byDate(x[0], y[0]) || x[1].localeCompare(y[1])) },
     { name: 'History', cols: [{ h: 'Date', t: 'date', w: 12 }, { h: 'Type', w: 10 }, { h: 'Account', w: 28 }, { h: 'Note', w: 60 }],
@@ -2348,7 +2566,7 @@ function buildWorkbook() {
   return zipFiles(files);
 }
 $('d-xlsx').addEventListener('click', () => {
-  if (!db.accounts.length && !db.months.length) { dMsg('Nothing to export yet.'); return; }
+  if (!db.accounts.length && !allMonths().length) { dMsg('Nothing to export yet.'); return; }
   const blob = buildWorkbook();
   const a = el('a');
   a.href = URL.createObjectURL(blob);
@@ -2368,11 +2586,11 @@ $('d-import').addEventListener('change', (e) => {
     let data;
     try { data = JSON.parse(txt); } catch (err) { dMsg('That file isn\'t a RepBook backup.', true); return; }
     const next = clean(data);
-    if (!(await ask('Replace what\'s here with ' + next.accounts.length + ' accounts and ' + next.months.length + ' months from the backup?', { ok: 'Restore', danger: true }))) return;
+    if (!(await ask('Replace what\'s here with ' + next.accounts.length + ' accounts and ' + next.months.length + ' months from the backup?', { ok: 'Restore', danger: true })) || !(await letGo())) return;
     db = next;
     save();
     renderSettings();
-    dMsg('Backup restored.');
+    dMsg('Backup restored.' + rescueKept());
   });
 });
 // ---- Import accounts from a spreadsheet (v19) ----
@@ -2619,6 +2837,7 @@ $('dlg-imp').addEventListener('close', () => { imp = null; });
 $('d-sample').addEventListener('click', async () => {
   const has = db.accounts.length || db.months.length;
   if (has && !(await ask('This replaces everything here with made-up sample data. Save a backup first if you want to keep yours.', { ok: 'Load Sample Data', danger: true }))) return;
+  if (!(await letGo())) return;
   db = sampleData();
   save();
   renderSettings();
@@ -2628,18 +2847,20 @@ $('d-clear').addEventListener('click', async () => {
   const n = db.accounts.length, o = db.orders.length, m = db.months.length;
   if (!n && !o && !m) { dMsg('Nothing to clear.'); return; }
   const t = await ask('This deletes ' + plural(n, 'account') + ' and prospects, ' + plural(o, 'sale') + ' and ' + plural(m, 'month') + ' on this device. Your plan, product types and colour stay. Save a backup first if you might want them back.', { word: 'CLEAR', ok: 'Clear', danger: true });
-  if (!t) return;
+  if (!t || !(await letGo())) return;
   db.accounts = [];
   db.orders = [];
   db.quotes = [];
   db.months = [];
+  db.settings.planPast = [];
   save();
   renderSettings();
-  dMsg('Accounts, prospects, sales and months cleared. Your settings are kept.');
+  dMsg('Accounts, prospects, sales and months cleared. Your settings are kept.' + rescueKept());
 });
 $('d-erase').addEventListener('click', async () => {
-  const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device.', { word: 'ERASE', ok: 'Erase Everything', danger: true });
+  const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device.' + (heldRaw != null || rescued().length ? ' The saved data RepBook couldn\'t read goes too, so download it from Today first if you want it.' : ''), { word: 'ERASE', ok: 'Erase Everything', danger: true });
   if (!t) return;
+  rescueDrop();
   db = clean(null);
   save();
   renderSettings();
@@ -3027,17 +3248,17 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 // GP % steps (v31): where the month sits, and what the next step is worth. Explains why commission can drop
 // when you log a low-margin sale: the whole month's rate follows the month's GP %.
 function stepLine(row) {
-  const st = db.settings;
+  const st = planAt(row.month);
   if (st.stepBy === 'amount' || st.tiers.length < 2) return null;
   const p = gpPct(row);
   if (p == null || !row.sales || row.sales <= 0) return null;
-  const rate = rateFor(p);
+  const rate = rateFor(p, st);
   const gpS = row.gpSales != null ? row.gpSales : row.sales;
   const next = st.tiers.find((t) => t.from > p + 1e-9);
   if (next) {
     const needGp = Math.max(1, (next.from / 100) * gpS - row.gp);
     const base = basisVal(row);
-    const gain = commissionOn(st.basis === 'gp' ? row.gp + needGp : base, next.from) - commissionOn(base, p);
+    const gain = commissionOn(st.basis === 'gp' ? row.gp + needGp : base, next.from, st) - commissionOn(base, p, st);
     return { warn: true, text: 'Month GP ' + pct2(p) + ', paid at ' + pct2(rate) + '. Reach ' + pct2(next.from) + ' GP for ' + pct2(next.rate) + ': ' + money(needGp) + ' more GP on the same sales, about +' + money(gain) + ' commission.' };
   }
   const cur = [...st.tiers].reverse().find((t) => p + 1e-9 >= t.from);
@@ -3070,6 +3291,7 @@ function renderToday() {
   const today = todayStr();
   renderCheckin();
   renderBackupNudge();
+  renderRescue();
   $('tod-date').textContent = dayLabel(today);
 
   // This month so far: the month typed in Commission if there is one, else what's logged on the Sales tab.
@@ -3100,7 +3322,7 @@ function renderToday() {
     const notes = el('ul', 'tod-notes');
     const sl = stepLine(row);
     if (sl) notes.append(el('li', sl.warn ? 'warn-note' : null, sl.text));
-    if (row.noGp) notes.append(el('li', 'warn-note', missingGp(row.noGp) + '.'));
+    if (row.noGp) notes.append(el('li', 'warn-note', missingGp(row.noGp, ym) + '.'));
     const pl = paceLine(bv || 0, db.settings.quotaPer === 'month' ? db.settings.target : null);
     if (pl) notes.append(el('li', null, pl));
     if (basePay() && ex != null) notes.append(el('li', null, 'With base pay: ' + money(ex + basePay()) + ' this month.'));
@@ -3483,24 +3705,24 @@ function renderCheckin() {
   if (seen === ym || !row || !(db.accounts.length || db.months.length) || tourEls) { box.hidden = true; return; }
   box.hidden = false;
   const pn = MONTHS[Number(pm.slice(5)) - 1], cn = MONTHS[Number(ym.slice(5)) - 1];
-  const goal = db.settings.target;
+  const st = planAt(pm), was = targetOf(st), goal = db.settings.target; // was: last month's target
   box.append(el('h2', null, pn + ' Wrap-Up'));
   if (row) {
     const bv = basisVal(row) || 0;
     const k = el('div', 'kpis two-only');
     const kpi = (label, val, sub) => { const d = el('div', 'kpi'); d.append(el('small', null, label), el('b', null, val), el('span', null, sub)); k.append(d); };
-    kpi(basisWord(), money(bv), goal ? (bv >= goal ? 'Target hit' : money(goal - bv) + ' short') : (typed && !row.logged ? 'From your Commission entry' : 'From sales logged'));
+    kpi(basisWord(st), money(bv), was ? (bv >= was ? 'Target hit' : money(was - bv) + ' short') : (typed && !row.logged ? 'From your Commission entry' : 'From sales logged'));
     const ex = expected(row);
     kpi('Commission', ex == null ? '—' : money(ex), ex == null ? 'Add GP to work it out' : 'At your plan');
     box.append(k);
-    if (goal) box.append(bar(pn + ' vs Target', bv, goal));
-    if (goal && bv >= goal) box.append(el('p', 'chk-win', 'You hit your target. Nice work.'));
-    if (!typed) box.append(el('p', 'hint', 'This is from the sales you logged. Enter the final ' + basisWord() + ' from your pay statement when you have it.'));
+    if (was) box.append(bar(pn + ' vs Target', bv, was, basisWord(st)));
+    if (was && bv >= was) box.append(el('p', 'chk-win', 'You hit your target. Nice work.'));
+    if (!typed) box.append(el('p', 'hint', 'This is from the sales you logged. Enter the final ' + basisWord(st) + ' from your pay statement when you have it.'));
   } else box.append(el('p', 'hint', 'Nothing was entered for ' + pn + '.'));
   box.append(el('p', 'chk-q', goal ? 'Your target for ' + cn + ' is ' + money(goal) + '. Keep it or change it?' : 'Want to set a target for ' + cn + '?'));
   const acts = el('div', 'row-btns');
   if (!typed) {
-    const eg = el('button', 'btn', 'Enter Final ' + basisWord());
+    const eg = el('button', 'btn', 'Enter Final ' + basisWord(st));
     eg.type = 'button';
     eg.addEventListener('click', () => { openMonth(null); $('f-mon').elements.month.value = pm; monPreview(); });
     acts.append(eg);
@@ -3790,6 +4012,49 @@ $('tod-bak-no').addEventListener('click', () => {
   try { localStorage.setItem(BAKSNOOZE, dayStr(d)); } catch (e) { /* fine */ }
   renderBackupNudge();
 });
+// ---- Saved data that couldn't be read ----
+function renderRescue() {
+  const has = rescued().length > 0;
+  $('tod-resc').hidden = !has && heldRaw == null;
+  $('tod-resc-t').textContent = heldRaw != null
+    ? 'There\'s no room on this device to keep a copy of it, so RepBook won\'t save anything new yet. Tap Download Copy first, then restore your last backup if you have one.'
+    : 'A copy of it was kept on this device. If you have a backup, restore it. You can also download the copy: someone technical may be able to get your accounts out of it.';
+  $('tod-resc-del').hidden = heldRaw != null;
+}
+const rescueKept = () => (rescued().length ? ' The copy of the data RepBook couldn\'t read is still on this device. You can delete it on Today.' : '');
+function rescueDrop() {
+  heldRaw = null;
+  try { RESCUE_KEYS.forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage is off */ }
+}
+// Before replacing unreadable data that has no copy: ask. True means go ahead.
+async function letGo() {
+  if (heldRaw == null) return true;
+  if (!(await ask('RepBook couldn\'t read your earlier data and there\'s no copy of it on this device. Going ahead replaces it for good. Check the download is in your files first.', { ok: 'Replace It', danger: true }))) return false;
+  heldRaw = null;
+  return true;
+}
+async function rescueDownload() {
+  const texts = rescued();
+  if (heldRaw != null && !texts.includes(heldRaw)) texts.push(heldRaw);
+  if (!texts.length) { renderRescue(); return; }
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob([texts.join('\n\n----- Next Copy -----\n\n')], { type: 'text/plain' }));
+  a.download = 'repbook-rescued-' + todayStr() + '.txt';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (heldRaw == null) { toast('Copy saved to your downloads.'); return; }
+  if (await letGo()) { save(); render(); }
+}
+$('tod-resc-get').addEventListener('click', rescueDownload);
+$('tod-resc-go').addEventListener('click', () => { show('settings'); openGrp('data'); });
+$('tod-resc-del').addEventListener('click', async () => {
+  if (!(await ask('Delete the copy of the data RepBook couldn\'t read? This can\'t be undone. What\'s in RepBook now stays.', { ok: 'Delete Copy', danger: true }))) return;
+  rescueDrop();
+  save(); // replaces the unreadable text too, if nothing has been saved since
+  render();
+});
 // Keep pop-ups above the on-screen keyboard (v26). iPhone Safari doesn't shrink the page when the keyboard opens.
 if (window.visualViewport) {
   const vv = window.visualViewport;
@@ -3821,9 +4086,9 @@ function render() {
   if (!$('view-settings').hidden) renderSettings();
 }
 // Another tab changed the data: pick it up.
-window.addEventListener('storage', (e) => { if (e.key === KEY) { db = load(); amCache = null; applyColor(); show(location.hash.slice(1)); } });
+window.addEventListener('storage', (e) => { if (e.key === KEY) { db = load(); amCache = null; applyColor(); show(loadBad ? 'today' : location.hash.slice(1)); } });
 applyColor();
-show(location.hash.slice(1));
+show(loadBad ? 'today' : location.hash.slice(1)); // the unreadable data notice is on Today
 
 // Offline support (works once served over https or from localhost).
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
