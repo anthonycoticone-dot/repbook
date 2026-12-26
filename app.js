@@ -9,6 +9,14 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 35, date: '2026-12-26', items: [
+    'Restoring a backup now checks that the file is really from RepBook, and that it fits on your device, before replacing anything',
+    'Very large backups can be restored, and new backup files are smaller',
+    'The draw you owe no longer counts the month in progress. It\'s added once the month is over',
+    'Today moves to the new day by itself if you leave RepBook open overnight',
+    'Removing a call or visit you logged by mistake also puts Last Contacted back',
+    'Accented letters, like the ones in Québec, now come in correctly from older Excel CSV files'
+  ] },
   { v: 34, date: '2026-12-25', items: [
     'Setting up your commission plan is easier. Pick how you get paid, fill in only what that needs, and check it with an example that updates as you type',
     'New Getting Started list on Today for new users: set your plan, add an account, log a sale, save a backup',
@@ -149,13 +157,17 @@ function clean(d) {
       kind: a.kind === 'Prospect' ? 'Prospect' : 'Account',
       name: str(a.name, 120), contact: str(a.contact, 120), phone: str(a.phone, 40), email: str(a.email, 120),
       what: str(a.what), buys: str(a.buys), supplier: str(a.supplier, 120), address: str(a.address, 200), notes: str(a.notes, 2000),
-      last: isDay(a.last) ? a.last : '', added: isDay(a.added) ? a.added : '',
+      last: isDay(a.last) ? a.last : '', base: a.base, added: isDay(a.added) ? a.added : '',
       next: isDay(a.next) ? a.next : '', nextNote: str(a.nextNote, 200), nextType: a.nextType === 'visit' ? 'visit' : 'call',
       visitEvery: (() => { const v = numOrNull(a.visitEvery); return v && v >= 1 && v <= 365 ? Math.round(v) : null; })(),
       rate: (() => { const v = numOrNull(a.rate); return v != null && v >= 0 && v <= 100 ? v : null; })(),
       rateUntil: isMonth(a.rateUntil) ? a.rateUntil : '',
       log: cleanLog(a.log), sales: cleanSales(a.sales)
-    })).filter((a) => a.name);
+    })).map((a) => {
+      // A Last Contacted date that was typed in or imported, not logged. relast() falls back to it.
+      if (!isDay(a.base)) { delete a.base; if (a.last && !a.log.some((l) => l.d === a.last)) a.base = a.last; }
+      return a;
+    }).filter((a) => a.name);
   }
   if (Array.isArray(d.months)) {
     const seen = new Set();
@@ -256,6 +268,8 @@ function isBook(d) {
   return obj(d) && (d.settings == null || obj(d.settings)) && (Array.isArray(d.accounts) || Array.isArray(d.months))
     && ['accounts', 'months', 'orders', 'quotes'].every((k) => d[k] == null || (Array.isArray(d[k]) && d[k].every(obj)));
 }
+// Every backup RepBook has ever written has these, so a file without them is something else (v35).
+const isBackup = (d) => isBook(d) && numOrNull(d.version) != null && !!d.settings && Array.isArray(d.settings.tiers) && Array.isArray(d.accounts) && Array.isArray(d.months);
 let loadBad = false;
 function load() {
   heldRaw = null;
@@ -511,10 +525,15 @@ function drawFor(m) {
   for (const x of drawRun()) if (x.month < m.month) before = x.after;
   return { e, before, ...applyDraw(e, before, st) };
 }
+// What's owed at the end of the last finished month. The month in progress isn't counted until it's over (v35).
 function drawOwed() {
-  const list = drawRun();
-  return list.length ? list[list.length - 1].after : 0;
+  const now = thisMonth();
+  let owed = 0;
+  for (const x of drawRun()) if (x.month < now) owed = x.after;
+  return owed;
 }
+// True when the month in progress would change what's owed if it ended today.
+const drawOpen = () => drawRun().some((x) => x.month === thisMonth() && x.r && (x.r.added || x.r.back));
 function expected(m) {
   const e = earned(m);
   const dw = e == null ? null : drawFor(m);
@@ -744,6 +763,12 @@ function card(a, d, end, stale) {
   return li;
 }
 
+// A logged call was removed or moved off day "gone": Last Contacted goes back to the newest one left (v35).
+function relast(a, gone) {
+  if (a.last !== gone || a.log.some((l) => l.d === gone)) return;
+  a.last = a.log.reduce((m, l) => (l.d > m ? l.d : m), a.base || '');
+}
+
 // Tapping Call / Text / Email / Visit logs it right away. After a call or visit, ask how it went.
 let pending = null;
 function touch(id, type) {
@@ -944,7 +969,9 @@ function openView(id) {
     x.addEventListener('click', async () => {
       if (!(await ask('Remove this from the history?', { ok: 'Remove', danger: true }))) return;
       a.log = a.log.filter((y) => y.id !== L.id);
+      relast(a, L.d);
       save();
+      render();
       openView(a.id);
     });
     const ed = el('button', 'link', L.note && !AUTO_NOTES.includes(L.note) ? 'Edit' : 'Add Note');
@@ -1013,9 +1040,11 @@ $('f-log').addEventListener('submit', (e) => {
   const type = LOG_TYPES.includes(f.elements.type.value) ? f.elements.type.value : 'call';
   const note = str(f.elements.note.value, 500);
   const old = logTarget.logId ? a.log.find((x) => x.id === logTarget.logId) : null;
+  const was = old ? old.d : '';
   if (old) { old.d = d; old.type = type; old.note = note || (AUTO_NOTES.includes(old.note) ? TOUCH_NOTE[type] || '' : old.note) || ''; }
   else a.log.push({ id: uid(), d, note: note || TOUCH_NOTE[type] || '', type });
   a.log = cleanLog(a.log);
+  if (was) relast(a, was);
   if (!a.last || d > a.last) a.last = d;
   const nx = f.elements.next.value;
   a.next = isDay(nx) ? nx : '';
@@ -1061,6 +1090,7 @@ $('f-acc').addEventListener('submit', async (e) => {
   const v = { id: editId || uid(), log: old ? old.log : [], sales: old ? old.sales : [] };
   for (const n of FORM_FIELDS) v[n] = f.elements[n].value;
   v.added = old ? old.added : todayStr();
+  v.base = old && old.last === v.last ? old.base : ''; // a newly typed date is worked out in clean()
   const rec = clean({ accounts: [v] }).accounts[0];
   if (!rec) { $('f-acc-err').textContent = 'Add the company name.'; f.elements.name.focus(); return; }
   if (!rec.next) rec.nextNote = '';
@@ -1093,10 +1123,10 @@ function toast(text, ms) {
 const sortedMonths = () => [...db.months].sort((a, b) => (a.month < b.month ? -1 : 1));
 // Months with sales logged on the Sales tab but nothing typed in Commission (v31). Commission shows these
 // straight from the logged sales, marked "From logged sales", until the final numbers are entered.
-let liveCache = { db: null, rev: -1, list: [], sums: new Map() };
+let liveCache = { db: null, rev: -1, now: '', list: [], sums: new Map() };
 const noTotals = (m) => m.sales == null && m.gp == null;
 function liveData() {
-  if (liveCache.db === db && liveCache.rev === saveRev) return liveCache;
+  if (liveCache.db === db && liveCache.rev === saveRev && liveCache.now === thisMonth()) return liveCache;
   const sums = new Map();
   if (db.settings.trackSales) {
     for (const o of db.orders) {
@@ -1111,7 +1141,7 @@ function liveData() {
   const typed = new Set(db.months.map((m) => m.month));
   const list = [];
   for (const [ym, x] of sums) if (!typed.has(ym)) list.push({ month: ym, bonus: null, paid: null, notes: '', live: true, ...x });
-  liveCache = { db, rev: saveRev, list, sums };
+  liveCache = { db, rev: saveRev, now: thisMonth(), list, sums };
   return liveCache;
 }
 // A quarter or year quota pays out in the period's last month. If that month is over and had no sales, but the
@@ -1182,7 +1212,8 @@ function renderCommission() {
   if (db.settings.draw) {
     if (db.settings.drawType === 'non') $('draw-line').textContent = 'Draw: ' + money(db.settings.draw) + ' a month guaranteed. Short months are topped up and never paid back.' + (owed > 0.005 ? ' You still owe ' + money(owed, true) + ' from an earlier draw.' : '');
     else if (owed > 0.005) { $('draw-line').append(document.createTextNode('Draw you still owe: ')); $('draw-line').append(el('b', null, money(owed, true))); $('draw-line').append(document.createTextNode('. It comes off commission above your ' + money(db.settings.draw) + ' draw.' + (zeros.size ? ' ' + plural(zeros.size, 'finished month') + ' with no sales ' + (zeros.size === 1 ? 'counts' : 'count') + ' as $0 earned, so the full draw was added.' : ''))); }
-    else $('draw-line').textContent = 'Draw: nothing owed. You\'re ahead of your ' + money(db.settings.draw) + ' draw.';
+    else $('draw-line').textContent = 'Draw: nothing owed.' + (drawOpen() ? '' : ' You\'re ahead of your ' + money(db.settings.draw) + ' draw.');
+    if (db.settings.drawType !== 'non' && drawOpen()) $('draw-line').append(document.createTextNode(' ' + MONTHS[Number(thisMonth().slice(5)) - 1] + ' isn\'t over yet, so it isn\'t counted.'));
   }
   const ms = allMonths();
   const rows = ms.map((m) => ({ m, e: expected(m), a: actual(m) }));
@@ -2621,7 +2652,7 @@ $('set-cur').addEventListener('change', (e) => { db.settings.currency = e.target
 
 const dMsg = (t, bad) => { const m = $('d-msg'); m.textContent = t; m.classList.toggle('err', !!bad); };
 $('d-export').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(db)], { type: 'application/json' });
   const a = el('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'repbook-backup-' + todayStr() + '.json';
@@ -2759,18 +2790,23 @@ $('d-import').addEventListener('change', (e) => {
   const file = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  if (file.size > 5 * 1024 * 1024) { dMsg('That file is too big to be a RepBook backup.', true); return; }
+  if (file.size > 40 * 1024 * 1024) { dMsg('That file is too big to be a RepBook backup.', true); return; }
   file.text().then(async (txt) => {
     let data;
     try { data = JSON.parse(txt); } catch (err) { dMsg('That file isn\'t a RepBook backup.', true); return; }
+    if (!isBackup(data)) { dMsg('That file isn\'t a RepBook backup, so nothing was changed.', true); return; }
     const next = clean(data);
+    const held = heldRaw;
     if (!(await ask('Replace what\'s here with ' + next.accounts.length + ' accounts and ' + next.months.length + ' months from the backup?', { ok: 'Restore', danger: true })) || !(await letGo())) return;
+    // Check it fits before letting go of what's here. A failed write leaves the saved data as it was.
+    try { localStorage.setItem(KEY, JSON.stringify(next)); }
+    catch (err) { heldRaw = held; dMsg('There isn\'t enough room on this device for that backup, so nothing was changed.', true); return; }
     db = next;
     startSet({ off: true });
     save();
     renderSettings();
     dMsg('Backup restored.' + rescueKept());
-  });
+  }).catch(() => dMsg('RepBook couldn\'t read that file.', true));
 });
 // ---- Import accounts from a spreadsheet (v19) ----
 // CSV / TSV parser: quotes, commas or newlines inside quotes, BOM, ; or tab separators.
@@ -2794,6 +2830,12 @@ function parseCSV(txt) {
   }
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows;
+}
+// Excel on Windows can save a CSV in its older encoding, which broke accented letters (v35).
+async function csvText(file) {
+  const b = await file.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); }
+  catch (e) { return new TextDecoder('windows-1252').decode(b); }
 }
 // Minimal .xlsx reader: unzip with the browser's own DecompressionStream, read the first sheet.
 async function readXLSX(buf) {
@@ -2990,7 +3032,7 @@ $('d-imp').addEventListener('change', async (e) => {
   try {
     if (nm.endsWith('.xls')) { dMsg('That\'s an old Excel file. Open it in Excel and save it as .xlsx or .csv, then try again.', true); return; }
     if (nm.endsWith('.xlsx') || nm.endsWith('.xlsm')) impOpen(await readXLSX(await file.arrayBuffer()), file.name);
-    else impOpen(parseCSV(await file.text()), file.name);
+    else impOpen(parseCSV(await csvText(file)), file.name);
   } catch (err) {
     dMsg('RepBook couldn\'t read that file. Save it as .csv or .xlsx and try again.', true);
   }
@@ -3611,7 +3653,7 @@ function payLines(m) {
   }
   if (b && b.spiff) add('Bonus or spiff you added', b.spiff);
   const dw = z ? { ...z.r, before: z.before } : drawFor(m);
-  if (dw && dw.topUp) add('Topped up to your ' + cash(st.draw) + ' draw', dw.topUp, st.drawType === 'non' ? 'Yours to keep' : 'You owe this back. Total owed after this month: ' + cents(dw.bal));
+  if (dw && dw.topUp) add('Topped up to your ' + cash(st.draw) + ' draw', dw.topUp, st.drawType === 'non' ? 'Yours to keep' : m.month >= thisMonth() ? 'This month isn\'t over. If it ended today, you\'d owe this back, for a total of ' + cents(dw.bal) : 'You owe this back. Total owed after this month: ' + cents(dw.bal));
   if (dw && dw.back) add('Draw paid back', -dw.back, 'You owed ' + cents(dw.before) + ' before this month. Still owed: ' + cents(dw.bal));
   return { lines, pay: z ? z.r.pay : expected(m), base: basePay(st), st };
 }
@@ -4463,7 +4505,21 @@ document.addEventListener('focusin', (e) => {
 // Ask the browser to keep RepBook's data even when the phone is low on space.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => { if (!p) navigator.storage.persist(); }).catch(() => {});
 
+let drawnDay = '';
+// Left open overnight: redraw once the date has changed (v35). Not on Settings, where it would drop a half-typed plan
+// (the other tabs are drawn when you go to them), and not under the tour.
+function newDay() {
+  const t = todayStr();
+  if (document.visibilityState !== 'visible' || drawnDay === t || tourEls || !$('view-settings').hidden) return;
+  render();
+  if ($('dlg-view').open && openId) openView(openId);
+}
+document.addEventListener('visibilitychange', newDay);
+window.addEventListener('pageshow', newDay);
+setInterval(newDay, 60 * 1000);
 function render() {
+  if (ordMonth === drawnDay.slice(0, 7) && drawnDay.slice(0, 7) !== thisMonth()) ordMonth = null; // Sales was on the month in progress: stay on it
+  drawnDay = todayStr();
   $('tour-hi').hidden = tourSeen() || !!tourEls;
   applyColor(); // after a restore, sample load or erase too
   document.querySelector('.tabs button[data-view=sales]').hidden = !db.settings.trackSales;
