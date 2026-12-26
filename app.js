@@ -9,6 +9,14 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 34, date: '2026-12-25', items: [
+    'Setting up your commission plan is easier. Pick how you get paid, fill in only what that needs, and check it with an example that updates as you type',
+    'New Getting Started list on Today for new users: set your plan, add an account, log a sale, save a backup',
+    'Tap How It\'s Worked Out on Today, Commission or a month to see each part of your pay',
+    'Words Explained, in Settings, covers GP, quota, draw and the rest in plain words',
+    'The page stays still during the app tour, and the tour covers the newest features',
+    'Feedback is now at the top of Version And Feedback. Sending it from the app is coming later'
+  ] },
   { v: 33, date: '2026-12-25', items: [
     'Changing your plan now asks which month it starts. Earlier months keep the plan they had, and Settings lists your earlier plans',
     'If you have a draw you pay back, a finished month with no sales now adds the full draw to what you owe. Before, it was skipped',
@@ -1185,6 +1193,8 @@ function renderCommission() {
   const prev = withA[withA.length - 2];
   if (latest) setKpi('k-latest', money(latest.a), monthLabel(latest.m.month) + (latest.m.paid != null ? ' · Paid' : latest.m.live ? (latest.m.month === thisMonth() ? ' so far' : '') + ' · From logged sales' : ' · Expected, not paid yet') + (basePay(planAt(latest.m.month)) ? ' · ' + money(latest.a + basePay(planAt(latest.m.month))) + ' with base' : ''));
   else setKpi('k-latest', '—', 'No months yet');
+  $('k-how').hidden = !latest || !payLines(latest.m);
+  $('k-how').dataset.ym = latest ? latest.m.month : '';
   if (latest && prev && latest.m.live && latest.m.month === thisMonth()) setKpi('k-change', '—', MONTHS[Number(latest.m.month.slice(5)) - 1] + ' isn\'t over yet');
   else if (latest && prev) {
     const diff = latest.a - prev.a;
@@ -1248,7 +1258,16 @@ function renderCommission() {
     tr.append(el('td', 'num', m.sales == null ? '' : money(m.sales)));
     tr.append(el('td', 'num', m.gp == null ? '' : money(m.gp)));
     tr.append(el('td', 'num', pct(gpPct(m))));
-    tr.append(el('td', 'num', e == null ? '' : money(e, true)));
+    const tdE = el('td', 'num');
+    if (e != null) {
+      const how = el('button', 'link how', money(e, true));
+      how.type = 'button';
+      how.setAttribute('aria-label', money(e, true) + ', how it\'s worked out');
+      how.addEventListener('click', (ev) => { ev.stopPropagation(); openPay(m); });
+      how.addEventListener('keydown', (ev) => ev.stopPropagation());
+      tdE.append(how);
+    }
+    tr.append(tdE);
     tr.append(el('td', 'num', m.paid == null ? 'Not yet' : money(m.paid, true), ));
     if (m.paid == null) tr.lastChild.classList.add('muted');
     const gap = m.paid != null && e != null ? m.paid - e : null;
@@ -1621,6 +1640,7 @@ function monPreview() {
   $('f-mon-ord').textContent = ot.n ? 'Sales tab: ' + ot.n + (ot.n === 1 ? ' sale' : ' sales') + ' logged this month, ' + money(ot.sales) + ' with ' + money(ot.gp) + ' GP.' + (ot.noGp ? ' ' + missingGp(ot.noGp, m.month) + '.' : '') + (m.logged ? ' These count until you type in sales or GP.' : '') : '';
   $('f-mon-use-row').hidden = !ot.n || ot.noGp > 0; // totals with a GP missing would pull the GP % down (v32)
   const e = expected(m);
+  $('f-mon-how').hidden = e == null;
   const p = gpPct(m);
   const bd = breakdown(m);
   let why = '';
@@ -2128,7 +2148,10 @@ $('pr-go').addEventListener('click', () => {
 });
 
 /* ---------- Settings ---------- */
-let draftTiers = [];
+let draftTiers = []; // the steps on screen
+let draftKind = 'flat'; // flat, gpPct or amount
+let drafts = {}; // steps typed under each choice, so looking at another one loses nothing
+let tierIns = [], prodIns = []; // the inputs on screen, row by row
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 $('set-fy').replaceChildren(...MONTHS.map((n, i) => { const o = el('option', null, n); o.value = String(i + 1); return o; }));
 function renderSettings() {
@@ -2148,13 +2171,17 @@ function renderSettings() {
   $('set-target').value = db.settings.target == null ? '' : db.settings.target;
   $('set-target-l').textContent = 'Monthly Target (' + (db.settings.basis === 'gp' ? 'GP' : 'Sales') + ')';
   $('set-fy').value = String(db.settings.fyStart);
-  draftTiers = db.settings.tiers.map((t) => ({ ...t }));
+  draftKind = db.settings.tiers.length === 1 ? 'flat' : db.settings.stepBy;
+  drafts = { [draftKind]: draftTiers = db.settings.tiers.map((t) => ({ ...t })) };
+  document.querySelectorAll('#plan-kind input').forEach((r) => { r.checked = r.value === draftKind; });
+  $('plan-new').hidden = !samePlan(db.settings, { ...DEF_SETTINGS, prodRates: [] });
+  clearErrs();
   draftProd = db.settings.prodRates.map((x) => ({ ...x }));
   drawProd();
-  $('set-stepby').value = db.settings.stepBy;
   $('set-stepmode').value = db.settings.stepMode;
   $('set-bonus').value = db.settings.bonusFlat == null ? '' : db.settings.bonusFlat;
   $('set-qper').value = db.settings.quotaPer;
+  $('set-btarget').value = db.settings.target == null ? '' : db.settings.target;
   $('set-quota').value = db.settings.quota == null ? '' : db.settings.quota;
   $('set-draw').value = db.settings.draw == null ? '' : db.settings.draw;
   $('set-drawtype').value = db.settings.drawType;
@@ -2187,11 +2214,14 @@ function renderVersions() {
     return li;
   }));
 }
+// Feedback: sending isn't built yet, so this only says who to tell. Add the sending step here and in #dlg-fb.
+$('fb-open').addEventListener('click', () => $('dlg-fb').showModal());
 $('ver-tag').textContent = 'Test Version · ' + APP_VERSION;
 let draftProd = [];
 function drawProd() {
   const box = $('prates');
   box.replaceChildren();
+  prodIns = [];
   $('prate-head').hidden = !draftProd.length;
   $('prate-list').replaceChildren(...[...new Set([...db.settings.catalog.map((c) => c.name), ...db.settings.catalog.flatMap((c) => c.items), ...db.orders.map((o) => o.product)].filter(Boolean))].slice(0, 300).map((p) => { const o = el('option'); o.value = p; return o; }));
   draftProd.forEach((t, i) => {
@@ -2212,85 +2242,251 @@ function drawProd() {
     const x = el('button', 'x', '×');
     x.type = 'button';
     x.setAttribute('aria-label', 'Remove product rate ' + (i + 1));
-    x.addEventListener('click', () => { draftProd.splice(i, 1); drawProd(); });
+    x.addEventListener('click', () => { draftProd.splice(i, 1); drawProd(); refreshPlan(); (prodIns.length ? prodIns[Math.min(i, prodIns.length - 1)].p : $('prate-add')).focus(); });
     row.append(lp, lr, x);
     box.append(row);
+    prodIns.push({ p: ip, rate: ir });
   });
 }
 $('prate-add').addEventListener('click', () => {
   if (draftProd.length >= 50) return;
   draftProd.push({ p: '', rate: '' });
   drawProd();
-  const ins = $('prates').querySelectorAll('input');
-  ins[ins.length - 2].focus();
+  refreshPlan();
+  prodIns[prodIns.length - 1].p.focus();
 });
-function stepByDraft() { return $('set-stepby').value === 'amount' ? 'amount' : 'gpPct'; }
+// Step rows for the choice picked: one rate box, or a list of steps.
 function drawTiers() {
   const box = $('tiers');
   box.replaceChildren();
-  const byAmt = stepByDraft() === 'amount';
-  const bw = $('set-basis').value === 'sales' ? 'Sales' : 'GP';
+  tierIns = [];
+  const flat = draftKind === 'flat', byAmt = draftKind === 'amount';
+  const gp = $('set-basis').value !== 'sales';
+  const bw = gp ? 'GP' : 'Sales';
+  $('basis-h').textContent = (gp ? 'GP is the sale price minus what the product cost. Sell something for $1,000 that cost $750 and your GP is $250.' : 'The full amount you sold, before costs.')
+    + (draftKind === 'gpPct' ? ' GP % is GP divided by sales' + (gp ? ', so that one is 25%.' : '. A $1,000 sale that cost $750 is 25%.') : '');
   $('set-stepmode-f').hidden = !byAmt;
+  $('tier-head').hidden = $('tier-add-r').hidden = $('step-eg').hidden = flat;
   $('tier-from-h').textContent = byAmt ? 'From This Much Monthly ' + bw + ' ($)' : 'When GP % Is At Least';
   const qp = $('set-qper').value;
   const qWord = qp === 'quarter' ? 'Quarterly' : qp === 'year' ? 'Yearly' : 'Monthly';
   $('set-quota-f').hidden = qp === 'month';
+  $('set-btarget-f').hidden = qp !== 'month';
   $('set-quota-l').textContent = qWord + ' Quota (' + bw + ' $)';
+  $('set-btarget-l').textContent = 'Monthly Target (' + bw + ' $)';
   const tgt = db.settings.target;
   $('set-quota').placeholder = tgt ? String(tgt * (qp === 'quarter' ? 3 : 12)) : 'e.g. 75000';
-  $('set-quota-h').textContent = qp === 'month' ? 'Uses the monthly target in Target And Year.'
-    : 'Paid in the last month of each ' + (qp === 'quarter' ? 'quarter' : 'year') + ', on the total for it.' + (tgt ? ' Blank uses your monthly target × ' + (qp === 'quarter' ? 3 : 12) + '.' : '');
+  $('set-quota-h').textContent = qp === 'month' ? 'Same as the Monthly Target on your Today and Commission screens. Changing it here changes it there.'
+    : 'A quota is the total your company wants from you. This pays in the last month of each ' + (qp === 'quarter' ? 'quarter' : 'year') + ', on the total for it.' + (tgt ? ' Blank uses your monthly target × ' + (qp === 'quarter' ? 3 : 12) + '.' : '');
   $('set-bonus-l').textContent = 'Bonus When I Hit My ' + qWord + (qp === 'month' ? ' Target' : ' Quota') + ' ($)';
   $('set-accel-l').textContent = 'Extra Rate On ' + bw + ' Above ' + (qp === 'month' ? 'Target' : 'Quota') + ' (%)';
-  const dt = $('set-drawtype').value;
-  $('set-draw-h').textContent = dt === 'non' ? 'Guaranteed: a short month is topped up to the draw and never paid back.'
-    : 'Recoverable: a short month is topped up to the draw, then paid back out of later months above the draw.';
-  $('step-eg').textContent = !byAmt ? 'Example: 5% when GP % is under 20, 6% from 20, 7% from 25.'
-    : $('set-stepmode').value === 'whole' ? 'Example: steps at $0 (5%) and $20,000 (8%). A $25,000 month pays 8% on all $25,000.'
-      : 'Example: steps at $0 (5%) and $20,000 (8%). A $25,000 month pays 5% on the first $20,000 and 8% on the last $5,000.';
+  $('set-draw-h').textContent = $('set-drawtype').value === 'non' ? 'Guaranteed: a short month is topped up to the draw and you keep it.'
+    : 'Recoverable: a short month is topped up to the draw. You pay that back out of later months, once you earn more than the draw.';
   draftTiers.forEach((t, i) => {
-    const row = el('div', 'tier');
     const mkIn = (key, label) => {
-      const lab = el('label');
       const inp = el('input');
       inp.inputMode = 'decimal';
       inp.maxLength = key === 'from' && byAmt ? 12 : 6;
+      if (key === 'from' && i === 0 && (byAmt || typed(t.from) === 0)) { t.from = 0; inp.readOnly = true; inp.title = 'The first step starts at 0'; }
       inp.value = t[key];
-      if (key === 'from' && byAmt && i === 0) { inp.value = 0; t.from = 0; inp.readOnly = true; inp.title = 'Dollar steps start at $0'; }
-      inp.setAttribute('aria-label', label + ' for step ' + (i + 1));
+      inp.placeholder = key === 'rate' ? 'e.g. ' + (10 + i * 2) : byAmt ? 'e.g. 20000' : 'e.g. 25';
+      if (label) inp.setAttribute('aria-label', label + ' for step ' + (i + 1));
       inp.addEventListener('input', () => { t[key] = inp.value; });
-      if (key === 'from' && byAmt) lab.classList.add('no-pct');
-      lab.append(inp);
-      return lab;
+      return inp;
     };
-    row.append(mkIn('from', byAmt ? 'Monthly amount from' : 'GP % at least'), mkIn('rate', 'Rate'));
+    if (flat) {
+      const lab = el('label', 'field');
+      const rate = mkIn('rate');
+      lab.append(el('span', null, 'My Rate (%)'), rate);
+      box.append(lab);
+      tierIns.push({ rate });
+      return;
+    }
+    const row = el('div', 'tier');
+    const from = mkIn('from', byAmt ? 'Monthly amount from' : 'GP % at least'), rate = mkIn('rate', 'Rate');
+    const lf = el('label', byAmt ? 'no-pct' : null), lr = el('label');
+    lf.append(from);
+    lr.append(rate);
     const x = el('button', 'x', '×');
     x.type = 'button';
     x.setAttribute('aria-label', 'Remove step ' + (i + 1));
     x.disabled = draftTiers.length === 1;
-    x.addEventListener('click', () => { draftTiers.splice(i, 1); drawTiers(); });
-    row.append(x);
+    x.addEventListener('click', () => { draftTiers.splice(i, 1); drawTiers(); tierIns[Math.min(i, tierIns.length - 1)].rate.focus(); });
+    row.append(lf, lr, x);
     box.append(row);
+    tierIns.push({ from, rate });
   });
+  refreshPlan();
 }
 $('tier-add').addEventListener('click', () => {
   if (draftTiers.length >= 10) return;
-  const last = draftTiers[draftTiers.length - 1];
-  draftTiers.push({ from: (numOrNull(last.from) || 0) + (stepByDraft() === 'amount' ? 10000 : 5), rate: numOrNull(last.rate) || 0 });
+  draftTiers.push({ from: '', rate: '' });
+  drawTiers();
+  tierIns[tierIns.length - 1].from.focus();
+});
+$('plan-kind').addEventListener('change', (e) => {
+  draftKind = e.target.value;
+  // First look at this choice: start from the rate already typed. GP % numbers make no sense as dollars, so steps don't carry over.
+  if (!drafts[draftKind]) drafts[draftKind] = [{ from: 0, rate: draftTiers[0].rate }].concat(draftKind === 'flat' ? [] : [{ from: '', rate: '' }]);
+  draftTiers = drafts[draftKind];
   drawTiers();
 });
-// Switching what the rate steps on: GP % numbers don't make sense as dollars (or the other way), so start the steps over at one rate.
-$('set-stepby').addEventListener('change', () => {
-  const r = numOrNull(draftTiers[0] && draftTiers[0].rate);
-  draftTiers = [{ from: 0, rate: r == null ? 0 : r }];
-  drawTiers();
-  $('plan-msg').classList.remove('err');
-  $('plan-msg').textContent = 'Steps reset to one rate. Add your steps, then Save Plan.';
-});
-$('set-stepmode').addEventListener('change', drawTiers);
-$('set-qper').addEventListener('change', drawTiers);
-$('set-drawtype').addEventListener('change', drawTiers);
-$('set-basis').addEventListener('change', drawTiers);
+for (const id of ['set-stepmode', 'set-qper', 'set-drawtype', 'set-basis']) $(id).addEventListener('change', drawTiers);
+/* What's on screen, as a plan. Nothing here changes saved data. */
+// A number that was really typed: "$" or "%" alone is not a 0.
+const typed = (v) => { const n = numOrNull(v); return n === 0 && !/\d/.test(String(v)) ? null : n; };
+const isBlank = (v) => !String(v == null ? '' : v).trim();
+// -> { next: the plan fields, errs: [{ at: the input, text }], stepsOk }
+function readPlan() {
+  const errs = [], byAmt = draftKind === 'amount';
+  const bad = (at, text) => { errs.push({ at, text }); };
+  const rateErr = (inp) => { const r = typed(inp.value); if (r == null || r < 0 || r > 100) bad(inp, isBlank(inp.value) ? 'Type the rate, like 10.' : 'The rate has to be a number from 0 to 100.'); };
+  // An added step left empty is ignored. The first two are needed: one is a flat rate.
+  const rows = draftTiers.map((x, i) => ({ ...x, ins: tierIns[i] })).filter((x, i) => i < 2 || !isBlank(x.from) || !isBlank(x.rate));
+  rows.forEach((x, i) => {
+    const f = typed(x.from);
+    if (x.ins.from && (f == null || f < 0 || f > (byAmt ? 1e9 : 100))) {
+      bad(x.ins.from, isBlank(x.from) ? 'Type the ' + (byAmt ? 'dollar amount' : 'GP %') + ' where this step starts.' : byAmt ? 'This has to be a dollar amount, like 20000.' : 'GP % has to be a number from 0 to 100.');
+    } else if (rows.slice(0, i).some((y) => typed(y.from) === f)) bad(x.ins.from, 'Another step already starts at ' + (byAmt ? money(f) : pct2(f)) + '.');
+    rateErr(x.ins.rate);
+  });
+  const stepsOk = !errs.length;
+  const tiers = rows.map((x) => ({ from: typed(x.from), rate: typed(x.rate) })).sort((x, y) => x.from - y.from);
+  if (byAmt) tiers[0].from = 0;
+  const next = {
+    prodRates: [], tiers,
+    stepBy: draftKind === 'flat' ? db.settings.stepBy : draftKind, // makes no difference with one rate
+    stepMode: $('set-stepmode').value === 'whole' ? 'whole' : 'above',
+    quotaPer: ['quarter', 'year'].includes($('set-qper').value) ? $('set-qper').value : 'month',
+    drawType: $('set-drawtype').value === 'non' ? 'non' : 'rec',
+    basis: $('set-basis').value === 'sales' ? 'sales' : 'gp'
+  };
+  for (const [k, id, max, label, eg] of [['target', 'set-btarget', 1e12, 'The target', 25000], ['quota', 'set-quota', 1e12, 'The quota', 75000], ['bonusFlat', 'set-bonus', 1e9, 'The bonus', 500], ['accelRate', 'set-accel', 100, 'The extra rate', 0], ['basePay', 'set-base', 1e9, 'Base pay', 4000], ['draw', 'set-draw', 1e9, 'The draw', 3000]]) {
+    const raw = $(id).value, v = typed(raw);
+    if (!isBlank(raw) && (v == null || v < 0 || v > max)) {
+      // Not on screen for this kind of goal, so leave what's saved.
+      if (k === (next.quotaPer === 'month' ? 'quota' : 'target')) next[k] = db.settings[k];
+      else bad($(id), label + (eg ? ' has to be a dollar amount, like ' + eg + '.' : ' has to be a number from 0 to 100.') + ' Leave it blank if you don\'t have one.');
+    } else next[k] = v || null;
+  }
+  if (next.quotaPer !== 'month') next.target = db.settings.target;
+  draftProd.forEach((x, i) => {
+    const p = String(x.p || '').trim(), ins = prodIns[i];
+    if (!p && isBlank(x.rate)) return;
+    if (!p) bad(ins.p, 'Type the product or group this rate is for.');
+    else if (next.prodRates.some((y) => y.p.toLowerCase() === p.toLowerCase())) bad(ins.p, p + ' is in the list twice.');
+    rateErr(ins.rate);
+    next.prodRates.push({ p, rate: typed(x.rate) });
+  });
+  return { next, errs, stepsOk };
+}
+function clearErr(inp) {
+  const p = $(inp.getAttribute('aria-describedby') || 'none');
+  if (p) p.remove();
+  inp.removeAttribute('aria-invalid');
+  inp.removeAttribute('aria-describedby');
+}
+function clearErrs() { document.querySelectorAll('#view-settings [data-grp=plan] [aria-invalid]').forEach(clearErr); }
+// Each message goes right under its field. The first one gets the cursor.
+function showErrs(errs) {
+  clearErrs();
+  errs.forEach(({ at, text }, i) => {
+    const p = el('p', 'f-err', text);
+    p.id = 'plan-err-' + i;
+    at.setAttribute('aria-invalid', 'true');
+    at.setAttribute('aria-describedby', p.id);
+    let after = at.closest('.tier, .field');
+    while (after.nextElementSibling && after.nextElementSibling.classList.contains('f-err')) after = after.nextElementSibling;
+    after.after(p);
+    const box = at.closest('details');
+    if (box) box.open = true;
+  });
+  errs[0].at.focus({ preventScroll: true });
+  errs[0].at.scrollIntoView({ block: 'center' });
+}
+// The example: a pretend book holding only this plan and these numbers goes through the app's own commission code.
+// Everything here runs in one go and db is put back before anything else can look at it. Nothing is saved.
+function planExample(next, sales, gp) {
+  const real = db;
+  db = { ...real, accounts: [], orders: [], quotes: [], months: [], settings: { ...real.settings, ...next, planPast: [] } };
+  try {
+    const st = db.settings;
+    let end = thisMonth(), n = 1;
+    if (st.quotaPer !== 'month' && (st.bonusFlat || st.accelRate) && quotaFor(st)) { // paid in the period's last month
+      n = quotaPeriod(end).n;
+      while (!quotaPeriod(end).last) end = addMonths(end, 1);
+    }
+    for (let i = n - 1; i >= 0; i--) db.months.push({ month: addMonths(end, -i), sales, gp, bonus: null, paid: null, notes: '' });
+    const m = db.months[n - 1];
+    return { pay: expected(m), b: breakdown(m), draw: drawFor(m), base: basePay(st), goal: quotaFor(st), n };
+  } finally { db = real; }
+}
+// Reads your own steps back in words.
+function stepWords(st) {
+  const t = st.tiers, bw = st.basis === 'gp' ? 'GP' : 'sales';
+  if (t.length < 2) return ['With one step, this is one flat rate. Add a step for a higher rate.'];
+  const at = (x) => (st.stepBy === 'amount' ? money(x.from) : pct2(x.from) + ' GP');
+  return t.map((x, i) => {
+    const up = t[i + 1];
+    if (st.stepBy !== 'amount') return (i === 0 ? 'Under ' + at(up) : up ? at(x) + ' up to ' + at(up) : at(x) + ' or better') + ': ' + pct2(x.rate) + ' of your ' + bw + ' for the month.';
+    if (st.stepMode === 'whole') return (i === 0 ? 'Under ' + at(up) : up ? at(x) + ' up to ' + at(up) : at(x) + ' or more') + ': ' + pct2(x.rate) + ' on the whole month\'s ' + bw + '.';
+    return (i === 0 ? 'The first ' + at(up) : up ? 'The part from ' + at(x) + ' to ' + at(up) : 'Everything above ' + at(x)) + ': ' + pct2(x.rate) + '.';
+  });
+}
+const cash = (n) => money(n, Math.round(n * 100) % 100 !== 0);
+function drawExample(r) {
+  const out = $('eg-out'), bar = $('eg-bar'), list = $('eg-list');
+  const needGp = r.next.basis === 'gp' || draftKind === 'gpPct';
+  $('eg-gp-f').hidden = !needGp;
+  const sales = typed($('eg-sales').value), gp = needGp ? typed($('eg-gp').value) : null;
+  const wait = !r.stepsOk ? 'Fill in your rate above to see what you\'d be paid.' : r.errs.length ? 'One of the boxes below needs fixing before this can add up.'
+    : sales == null || sales < 0 || (needGp && gp == null) ? 'Type ' + (needGp ? 'sales and GP' : 'sales') + ' to see what you\'d be paid.' : needGp && gp > sales ? 'GP can\'t be more than sales.' : '';
+  const set = (t, n, lines) => { if (out.textContent !== t) out.textContent = t; bar.textContent = n; list.replaceChildren(...lines.map((x) => el('li', null, x))); };
+  if (wait) { set(wait, '—', []); return; }
+  const x = planExample(r.next, sales, gp), b = x.b, st = r.next, per = st.quotaPer;
+  const goalWord = per === 'quarter' ? 'quarterly quota' : per === 'year' ? 'yearly quota' : 'monthly target';
+  const lines = [];
+  if (st.bonusFlat || st.accelRate) {
+    if (x.goal == null) lines.push('No bonus counted yet. Add your ' + goalWord + ' under Bonus Or Quota.');
+    else {
+      if (st.bonusFlat) lines.push(b.hit ? 'Bonus for hitting your ' + goalWord + ': ' + cash(b.flat) : 'No bonus: ' + cash(x.goal - b.quota.total) + ' short of your ' + cash(x.goal) + ' ' + goalWord);
+      if (b.accel) lines.push('Extra rate above your ' + goalWord + ': ' + cash(b.accel));
+      else if (!st.bonusFlat) lines.push('No extra rate: not above your ' + cash(x.goal) + ' ' + goalWord);
+    }
+  }
+  if (x.draw && x.draw.topUp) lines.push('Topped up to your ' + cash(st.draw) + ' draw: ' + cash(x.draw.topUp) + (st.drawType === 'non' ? ', yours to keep' : ', paid back later'));
+  if (x.draw && x.draw.back) lines.push('Draw paid back from the months before: −' + cash(x.draw.back));
+  if (lines.length) lines.unshift('Commission: ' + cash(b.comm));
+  if (x.base) lines.push('Base pay on top: ' + cash(x.base) + ', so ' + cash(x.pay + x.base) + ' in all');
+  if (x.n > 1) lines.push('This is the last month of the ' + per + ', when the bonus is paid, if all ' + x.n + ' months were like this.');
+  if (st.prodRates.length || db.accounts.some((a) => a.rate != null)) lines.push('Special product and account rates aren\'t in this example.');
+  set('If you sell ' + cash(sales) + (needGp ? ' with ' + cash(gp) + ' GP' + (sales ? ' (' + pct((gp / sales) * 100) + ')' : '') : '') + ' in a month, you\'d be paid ' + cash(x.pay) + (x.base ? ' plus your base pay' : '') + '.', cash(x.pay), lines);
+}
+// After any edit: the steps in words, the extras in use, the example and whether it's saved.
+function refreshPlan() {
+  const r = readPlan(), st = db.settings;
+  $('step-eg').replaceChildren(...(draftKind === 'flat' ? [] : r.stepsOk ? stepWords(r.next) : ['Fill in every step and it\'s read back to you here.']).map((t) => el('p', null, t)));
+  const amt = (id, f) => { const v = typed($(id).value); return v ? f(v) : ''; };
+  const per = $('set-qper').value;
+  const rates = draftProd.filter((x) => !isBlank(x.p) || !isBlank(x.rate)).length;
+  const vals = {
+    bonus: [amt('set-bonus', (v) => cash(v) + ' bonus'), amt('set-accel', (v) => pct2(v) + ' extra'), per !== 'month' ? amt('set-quota', (v) => cash(v) + ' a ' + per) : ''],
+    base: [amt('set-base', (v) => cash(v) + ' a month')],
+    draw: [amt('set-draw', (v) => cash(v) + ' a month')],
+    prod: [rates ? plural(rates, 'rate') : '']
+  };
+  for (const k of Object.keys(vals)) {
+    const t = vals[k].filter(Boolean).join(', '), v = $('ext-' + k + '-v');
+    v.textContent = t || 'None';
+    v.classList.toggle('on', !!t);
+  }
+  drawExample(r);
+  const msg = $('plan-msg');
+  msg.classList.remove('err');
+  msg.textContent = r.errs.length || !samePlan({ ...st, ...r.next }, st) || r.next.target !== st.target ? 'Not saved yet.' : '';
+  msg.classList.toggle('wait', !!msg.textContent);
+}
+for (const t of ['input', 'change']) document.querySelector('#view-settings [data-grp=plan]').addEventListener(t, (e) => { clearErr(e.target); refreshPlan(); });
 /* When a plan change starts: asked only if there are finished months it would change. */
 const hasPast = () => allMonths().some((m) => m.month < thisMonth()) || db.orders.some((o) => o.d.slice(0, 7) < thisMonth());
 let startDone = null;
@@ -2362,51 +2558,32 @@ $('plan-past-clear').addEventListener('click', async () => {
   setPlan({}, null);
   save();
   drawPast();
-  $('plan-msg').classList.remove('err');
-  $('plan-msg').textContent = 'Done. Every month now uses this plan: ' + describePlan().replace(/^Your plan: /, '');
+  $('plan-msg').classList.remove('err', 'wait');
+  $('plan-msg').textContent = 'Done. Every month now uses this plan: ' + planShort() + '.';
 });
 $('plan-save').addEventListener('click', async () => {
   const msg = $('plan-msg');
-  msg.classList.remove('err');
-  const byAmt = stepByDraft() === 'amount';
-  const t = draftTiers.map((x) => ({ from: numOrNull(x.from), rate: numOrNull(x.rate) }));
-  if (byAmt) {
-    if (t.some((x) => x.from == null || x.rate == null || x.from < 0 || x.from > 1e9 || x.rate < 0 || x.rate > 100)) {
-      msg.classList.add('err'); msg.textContent = 'Every step needs a dollar amount and a rate between 0 and 100.'; return;
-    }
-  } else if (t.some((x) => x.from == null || x.rate == null || x.from < 0 || x.from > 100 || x.rate < 0 || x.rate > 100)) {
-    msg.classList.add('err'); msg.textContent = 'Every step needs a GP % and a rate between 0 and 100.'; return;
+  const { next, errs } = readPlan();
+  if (errs.length) {
+    showErrs(errs);
+    msg.classList.remove('wait');
+    msg.classList.add('err');
+    msg.textContent = 'Not saved. ' + (errs.length === 1 ? 'Fix the box marked in red.' : 'Fix the ' + errs.length + ' boxes marked in red.');
+    return;
   }
-  if (new Set(t.map((x) => x.from)).size !== t.length) { msg.classList.add('err'); msg.textContent = byAmt ? 'Two steps start at the same amount.' : 'Two steps start at the same GP %.'; return; }
-  const ex = {};
-  for (const [k, id, max, label] of [['bonusFlat', 'set-bonus', 1e9, 'Target bonus'], ['accelRate', 'set-accel', 100, 'Extra rate'], ['basePay', 'set-base', 1e9, 'Base pay'], ['quota', 'set-quota', 1e12, 'Quota'], ['draw', 'set-draw', 1e9, 'Draw']]) {
-    const raw = $(id).value.trim();
-    const v = numOrNull(raw);
-    if (raw && (v == null || v < 0 || v > max)) { msg.classList.add('err'); msg.textContent = label + ' doesn\'t look right: ' + raw; $(id).focus(); return; }
-    ex[k] = v ? v : null;
-  }
-  const pr = draftProd.map((x) => ({ p: String(x.p || '').trim(), rate: numOrNull(x.rate) })).filter((x) => x.p || x.rate != null);
-  if (pr.some((x) => !x.p || x.rate == null || x.rate < 0 || x.rate > 100)) { msg.classList.add('err'); msg.textContent = 'Every product rate needs a product and a rate between 0 and 100.'; return; }
-  if (new Set(pr.map((x) => x.p.toLowerCase())).size !== pr.length) { msg.classList.add('err'); msg.textContent = 'The same product is in there twice.'; return; }
-  t.sort((a, b) => a.from - b.from);
-  if (byAmt) t[0].from = 0;
-  const start = await changePlan({
-    ...ex, prodRates: pr, tiers: t,
-    stepBy: byAmt ? 'amount' : 'gpPct',
-    stepMode: $('set-stepmode').value === 'whole' ? 'whole' : 'above',
-    quotaPer: ['quarter', 'year'].includes($('set-qper').value) ? $('set-qper').value : 'month',
-    drawType: $('set-drawtype').value === 'non' ? 'non' : 'rec',
-    basis: $('set-basis').value === 'sales' ? 'sales' : 'gp'
-  });
+  const start = await changePlan(next);
+  if (start) startSet({ plan: true });
+  msg.classList.toggle('wait', !start);
   if (!start) { msg.textContent = 'Not saved. Tap Save Plan when you\'re ready.'; return; }
   renderSettings();
-  msg.textContent = 'Saved. ' + describePlan() + (start === 'all' ? ' Expected amounts were recalculated; what you were paid stays as you typed it.' : ' It starts ' + monthLabel(start) + '. Earlier months keep the plan they had.');
+  msg.textContent = 'Saved: ' + planShort() + '.' + (start === 'all' ? ' Expected amounts were recalculated; what you were paid stays as you typed it.' : ' It starts ' + monthLabel(start) + '. Earlier months keep the plan they had.');
 });
 $('set-target').addEventListener('change', async (e) => {
   const v = numOrNull(e.target.value);
   await changePlan({ target: v != null && v > 0 ? v : null });
   drawPast();
-  e.target.value = db.settings.target == null ? '' : db.settings.target;
+  e.target.value = $('set-btarget').value = db.settings.target == null ? '' : db.settings.target;
+  drawTiers();
 });
 $('set-fy').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 1 && v <= 12) { db.settings.fyStart = v; save(); } });
 $('set-stale').addEventListener('change', (e) => {
@@ -2454,6 +2631,7 @@ $('d-export').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   dMsg('Backup saved to your downloads.');
   try { localStorage.setItem(BAKKEY, todayStr()); localStorage.removeItem(BAKSNOOZE); } catch (e) { /* fine */ }
+  if (db.accounts.length) startSet({ backup: true });
   render();
 });
 /* ---------- Spreadsheet export (.xlsx, opens in Excel and Google Sheets) ---------- */
@@ -2588,6 +2766,7 @@ $('d-import').addEventListener('change', (e) => {
     const next = clean(data);
     if (!(await ask('Replace what\'s here with ' + next.accounts.length + ' accounts and ' + next.months.length + ' months from the backup?', { ok: 'Restore', danger: true })) || !(await letGo())) return;
     db = next;
+    startSet({ off: true });
     save();
     renderSettings();
     dMsg('Backup restored.' + rescueKept());
@@ -2839,6 +3018,7 @@ $('d-sample').addEventListener('click', async () => {
   if (has && !(await ask('This replaces everything here with made-up sample data. Save a backup first if you want to keep yours.', { ok: 'Load Sample Data', danger: true }))) return;
   if (!(await letGo())) return;
   db = sampleData();
+  startSet({ off: true }); // Clear or Erase brings the list back for your own book
   save();
   renderSettings();
   dMsg('Sample data loaded. Have a look at Accounts and Commission.');
@@ -2853,6 +3033,7 @@ $('d-clear').addEventListener('click', async () => {
   db.quotes = [];
   db.months = [];
   db.settings.planPast = [];
+  startSet(null);
   save();
   renderSettings();
   dMsg('Accounts, prospects, sales and months cleared. Your settings are kept.' + rescueKept());
@@ -2861,6 +3042,7 @@ $('d-erase').addEventListener('click', async () => {
   const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device.' + (heldRaw != null || rescued().length ? ' The saved data RepBook couldn\'t read goes too, so download it from Today first if you want it.' : ''), { word: 'ERASE', ok: 'Erase Everything', danger: true });
   if (!t) return;
   rescueDrop();
+  startSet(null);
   db = clean(null);
   save();
   renderSettings();
@@ -3027,6 +3209,7 @@ const SET_GROUPS = [
   ['products', 'Product Types', () => { const c = db.settings.catalog; return plural(c.length, 'group') + ', ' + plural(c.reduce((s, x) => s + x.items.length, 0), 'type'); }],
   ['look', 'Customize And Colour', () => { const st = db.settings; const off = [!st.showContact, !st.showHistory, !st.trackSales].filter(Boolean).length; return (COLORS[st.color] || COLORS.green)[2] + (off ? ' · ' + off + ' hidden' : ' · Everything on'); }],
   ['data', 'Your Data', () => 'Backup, spreadsheet, print a report'],
+  ['words', 'Words Explained', () => 'GP, quota, draw and the rest in plain words'],
   ['about', 'Version And Feedback', () => 'Version ' + APP_VERSION],
   ['tour', 'Take The Tour', () => 'A two-minute walk through the app']
 ];
@@ -3038,7 +3221,7 @@ function renderSetMenu() {
     b.type = 'button';
     b.append(el('span', 'set-t', title), el('span', 'set-v', sum()), el('span', 'chev'));
     b.lastChild.setAttribute('aria-hidden', 'true');
-    b.addEventListener('click', () => (k === 'tour' ? tourStart() : openGrp(k)));
+    b.addEventListener('click', () => (k === 'tour' ? tourStart() : k === 'words' ? openWords() : openGrp(k)));
     li.append(b);
     return li;
   }));
@@ -3290,6 +3473,7 @@ $('tod-vis-all').addEventListener('click', () => { todVisAll = !todVisAll; rende
 function renderToday() {
   const today = todayStr();
   renderCheckin();
+  renderStart();
   renderBackupNudge();
   renderRescue();
   $('tod-date').textContent = dayLabel(today);
@@ -3317,6 +3501,12 @@ function renderToday() {
     const ex = expected(row);
     const bd = breakdown(row);
     kpi('Commission', money(ex), ex == null ? 'Add GP to work it out' : bd && bd.flat ? 'Includes your ' + money(bd.flat) + ' target bonus' : 'Expected at your plan');
+    if (ex != null) {
+      const how = el('button', 'link how', 'How It\'s Worked Out');
+      how.type = 'button';
+      how.addEventListener('click', () => openPay(row));
+      k.lastChild.append(how);
+    }
     box.append(k);
     if (db.settings.target) box.append(bar('Monthly Target', bv || 0, db.settings.target));
     const notes = el('ul', 'tod-notes');
@@ -3380,6 +3570,144 @@ function renderToday() {
     : 'Nothing due today. Follow-ups you set when you log a call or visit show up here.';
 }
 
+/* ---------- How a month's pay is worked out ---------- */
+// One line per part of the month's pay. The lines with an amount (v) add up to what the app expects for the month.
+// Lines with v null only explain. All amounts come from the same functions as every other number in the app.
+const cents = (n) => (n < 0 ? '−' : '') + money(Math.abs(n), true);
+function payLines(m) {
+  const st = planAt(m.month), bw = basisWord(st), t = st.tiers;
+  const z = noTotals(m) && m.bonus == null ? drawZeros().get(m.month) : null;
+  const b = z ? null : breakdown(m);
+  if (!z && !b) return null;
+  const lines = [], add = (text, v, sub) => { lines.push({ text, v, sub: sub || '' }); };
+  if (z) add('No sales this month', 0);
+  else if (b.noBase) add('No ' + bw + ' entered, so no commission yet', 0);
+  else {
+    const base = basisVal(m), p = gpPct(m);
+    const of = (rate, amt) => pct2(rate) + ' of ' + cash(amt) + ' ' + bw;
+    if (st.stepBy !== 'amount' || t.length < 2) {
+      const at = [...t].reverse().find((x) => p != null && p + 1e-9 >= x.from);
+      add(of(rateFor(p, st), base), b.plain, t.length < 2 ? 'Your flat rate' : p == null ? 'No GP % for this month, so your first step is used' : 'The month\'s GP is ' + pct2(p) + ', which ' + (at ? 'reaches your ' + pct2(at.from) + ' step' : 'is under your first step'));
+    } else if (st.stepMode === 'whole' || base <= 0) {
+      const at = [...t].reverse().find((x) => base + 1e-9 >= x.from) || t[0];
+      add(of(at.rate, base), b.plain, 'The month reached your ' + cash(at.from) + ' step, and that rate pays on all of it');
+    } else {
+      t.forEach((x, i) => {
+        const top = i + 1 < t.length ? t[i + 1].from : Infinity, slice = Math.min(base, top) - x.from;
+        if (slice > 0) add(of(x.rate, slice), (slice * x.rate) / 100, i ? 'The part above ' + cash(x.from) : top < base ? 'The first ' + cash(top) : 'Under your next step');
+      });
+    }
+    if (b.specialN) add('Special rates on ' + plural(b.specialN, 'sale'), b.special, 'The difference from your normal rate');
+    const q = b.quota, goal = st.quotaPer === 'month' ? 'monthly target' : st.quotaPer === 'quarter' ? 'quarterly quota' : 'yearly quota';
+    if (q && (st.bonusFlat || st.accelRate)) {
+      const got = cash(q.total) + ' of ' + cash(q.goal);
+      if (!q.last) add('Bonus not worked out yet', null, 'It\'s paid in the last month of ' + q.label + '. You\'re at ' + got + '.');
+      else {
+        if (b.flat) add('Bonus for hitting your ' + goal, b.flat, got);
+        else if (st.bonusFlat) add('No target bonus', null, got + ' toward your ' + goal);
+        if (b.accel) add(of(st.accelRate, q.total - q.goal), b.accel, 'Extra rate above your ' + goal);
+      }
+    }
+  }
+  if (b && b.spiff) add('Bonus or spiff you added', b.spiff);
+  const dw = z ? { ...z.r, before: z.before } : drawFor(m);
+  if (dw && dw.topUp) add('Topped up to your ' + cash(st.draw) + ' draw', dw.topUp, st.drawType === 'non' ? 'Yours to keep' : 'You owe this back. Total owed after this month: ' + cents(dw.bal));
+  if (dw && dw.back) add('Draw paid back', -dw.back, 'You owed ' + cents(dw.before) + ' before this month. Still owed: ' + cents(dw.bal));
+  return { lines, pay: z ? z.r.pay : expected(m), base: basePay(st), st };
+}
+function openPay(m) {
+  const r = payLines(m);
+  if (!r) return;
+  const row = (text, v, sub, cls) => {
+    const li = el('li', cls), w = el('span');
+    w.append(el('b', null, text));
+    if (sub) w.append(el('small', null, sub));
+    li.append(w, el('span', 'pay-v' + (v < 0 ? ' down' : ''), v == null ? '' : cents(v)));
+    return li;
+  };
+  const from = loggedNote(m);
+  $('pay-from').textContent = monthLabel(m.month) + '. ' + (from ? from + '.' : 'From the numbers in Commission.') + (m.noGp ? ' ' + missingGp(m.noGp, m.month) + '.' : '');
+  const out = r.lines.map((x) => row(x.text, x.v, x.sub, x.v == null ? 'pay-info' : ''));
+  out.push(row('Expected commission', r.pay, '', 'pay-tot'));
+  if (r.base) out.push(row('Base pay', r.base), row('Total with base pay', r.pay + r.base, '', 'pay-tot'));
+  if (m.paid != null) {
+    const gap = m.paid - r.pay;
+    out.push(row('Commission you were paid', m.paid, Math.abs(gap) < 0.5 ? 'Matches what was expected' : cents(Math.abs(gap)) + (gap < 0 ? ' less' : ' more') + ' than expected'));
+  }
+  $('pay-list').replaceChildren(...out);
+  $('pay-plan').textContent = describePlan(r.st).replace(/^Your plan: /, 'Plan for this month: ');
+  $('dlg-pay').showModal();
+  $('dlg-pay').scrollTop = 0;
+}
+$('k-how').addEventListener('click', () => { const m = monthRow($('k-how').dataset.ym || ''); if (m) openPay(m); });
+$('f-mon-how').addEventListener('click', () => openPay(withLogged(readMonth())));
+
+/* ---------- Words explained ---------- */
+const WORDS = [
+  ['Sales', 'The full amount you sold, before costs.'],
+  ['GP (Gross Profit)', 'The sale price minus what the product cost. Sell something for $1,000 that cost $750 and the GP is $250.'],
+  ['GP % (Margin)', 'GP divided by sales. $250 GP on a $1,000 sale is 25%.'],
+  ['Commission', 'What your plan pays you on your sales or your GP.'],
+  ['Rate Step', 'A point where your rate changes, like 10% normally and 12% once the month reaches 25% GP.'],
+  ['Expected', 'What your plan says you should be paid for a month. RepBook works it out for you.'],
+  ['Paid', 'What actually showed up on your cheque. You type this in.'],
+  ['Diff', 'Paid minus expected. If it\'s below zero, you may have been short paid, so ask about it.'],
+  ['Target', 'Your goal for one month. It fills the progress bars, and it can trigger a bonus if your plan has one.'],
+  ['Quota', 'A goal for a whole quarter or year. Its bonus is worked out in the last month of that quarter or year.'],
+  ['Extra Rate', 'A higher rate on only the part above your target or quota.'],
+  ['Bonus Or Spiff', 'A one-time extra, like $100 for selling a certain product. You add it to the month yourself.'],
+  ['Base Pay', 'A set amount you get every month, on top of commission.'],
+  ['Draw', 'A minimum you\'re paid in a slow month. If you earn less than the draw, you\'re topped up to it.'],
+  ['Recoverable Draw', 'A draw you pay back. The top-up is taken off later months, once you earn more than the draw.'],
+  ['Guaranteed Draw', 'A draw you keep. The top-up is never paid back.'],
+  ['Special Rate', 'A different rate for one account, product or group. An account\'s rate is used before a product\'s.'],
+  ['Prospect', 'A company you\'re chasing that isn\'t a customer yet.'],
+  ['Follow-Up', 'A reminder to call or see someone on a certain day. It shows on Today when it\'s due.']
+];
+function openWords() {
+  if (!$('words-list').firstChild) $('words-list').append(...WORDS.flatMap(([w, d]) => [el('dt', null, w), el('dd', null, d)]));
+  $('dlg-words').showModal();
+  $('dlg-words').scrollTop = 0;
+}
+document.querySelectorAll('[data-words]').forEach((b) => b.addEventListener('click', openWords));
+
+/* ---------- Getting started checklist ---------- */
+// { plan, backup, off } on this device only. Missing means RepBook has never shown the list here.
+const STARTKEY = 'repbook.start';
+function startGet() { try { const s = JSON.parse(localStorage.getItem(STARTKEY)); return s && typeof s === 'object' ? s : null; } catch (e) { return null; } }
+function startSet(x) { try { if (x) localStorage.setItem(STARTKEY, JSON.stringify({ ...startGet(), ...x })); else localStorage.removeItem(STARTKEY); } catch (e) { /* storage is off */ } }
+function renderStart() {
+  const box = $('tod-start');
+  box.hidden = true;
+  if (heldRaw != null || rescued().length) return; // sort out unreadable data first
+  const sold = db.orders.length > 0 || db.months.some((m) => !noTotals(m));
+  let s = startGet();
+  if (!s) { s = { off: db.accounts.length > 0 && sold }; startSet(s); } // a book already in use doesn't need the list
+  if (s.off) return;
+  const track = db.settings.trackSales;
+  const steps = [
+    ['Set Your Commission Plan', 'So RepBook knows what you should be paid', !!s.plan || !samePlan(db.settings, { ...DEF_SETTINGS, prodRates: [] }), () => { show('settings'); openGrp('plan'); }],
+    ['Add Your First Account', 'A customer you already sell to', db.accounts.length > 0, () => openForm(null)],
+    [track ? 'Log A Sale' : 'Add A Month Of Sales', 'Your commission shows up right away', sold, () => (track ? openOrder(null) : openMonth(null))],
+    ['Save A Backup', 'Everything lives on this device only', !!s.backup, () => (db.accounts.length ? $('d-export').click() : toast('Add an account first, so there\'s something to back up.'))]
+  ];
+  const done = steps.filter((x) => x[2]).length;
+  if (done === steps.length) { startSet({ off: true }); toast('You\'re all set. RepBook is ready to go.'); return; }
+  box.hidden = false;
+  $('st-n').textContent = done + ' of ' + steps.length + ' done';
+  $('st-list').replaceChildren(...steps.map(([t, sub, ok, go]) => {
+    const li = el('li', ok ? 'done' : null), w = el(ok ? 'div' : 'button', 'st-row'), x = el('span', 'st-x');
+    if (!ok) { w.type = 'button'; w.addEventListener('click', go); }
+    const tick = el('span', 'st-tick', ok ? '✓' : '');
+    tick.setAttribute('aria-hidden', 'true');
+    x.append(el('b', null, t), el('small', null, ok ? 'Done' : sub));
+    w.append(tick, x);
+    li.append(w);
+    return li;
+  }));
+}
+$('st-hide').addEventListener('click', () => { startSet({ off: true }); renderStart(); renderBackupNudge(); });
+
 /* ---------- One + button for logging (v10) ---------- */
 let qType = null;
 function quickStart() {
@@ -3442,29 +3770,30 @@ const tourSeen = () => { try { return !!localStorage.getItem(TOURKEY); } catch (
 const tourMark = () => { try { localStorage.setItem(TOURKEY, 'done'); } catch (e) { /* private mode: offer again next time */ } };
 const TOUR = [
   { view: 'today', t: 'Welcome To RepBook', p: 'Your accounts and your commission in one place. This takes about two minutes. Tap Next, or Skip Tour any time.' },
-  { view: 'today', sel: '#tod-month', t: 'Today: This Month So Far', p: 'How the month is going against your target, and what you have logged today. The app opens here.' },
+  { view: 'today', sel: '#tod-month', t: 'Today: This Month So Far', p: 'How the month is going against your target, your pace, and what you logged today. The app opens here.' },
   { view: 'today', sel: '#tod-fol > li', t: 'Follow-Ups And Visits Due', p: 'Who to call back and who is due a visit, most overdue first. Tap one to open the account.' },
-  { view: 'today', sel: '#fab', t: 'One Button Logs Anything', p: 'Tap + for a new sale, a call, a visit, a note or a new account. It asks which account, with the due ones first.' },
+  { view: 'today', sel: '#fab', t: 'One Button Logs Anything', p: 'Tap + for a new sale, quote, account, call, visit or note. It asks which account, with the due ones first.' },
   { view: 'accounts', sel: '#view-accounts .seg', t: 'Accounts, Prospects, Follow-Ups', p: 'Switch between your customers, the ones you are chasing, and everyone with a follow-up set.' },
-  { view: 'accounts', sel: '#acc-tools', t: 'Search And Sort', p: 'Find an account by name, or sort by last contact, sales, visit due and more.' },
+  { view: 'accounts', sel: '#acc-tools', t: 'Search And Sort', p: 'Find an account by name or by what they buy, or sort by last contact, sales, visit due and more.' },
   { view: 'accounts', sel: '#acc-sum', t: 'Your Book At A Glance', p: 'Tap a number to sort by it. The amber one counts accounts you have not contacted in a while.' },
-  { view: 'accounts', sel: '#acc-list > li', t: 'Each Account', p: 'Tap a card for contacts, address, history, sales and any special rate. The Call, Text, Email and Visit buttons log themselves.' },
-  { view: 'sales', sel: '#view-sales .kpis', needSales: true, t: 'Sales', p: 'Every order with its sale and GP. Pick a month or search. Sales by account feed the Commission tab.' },
-  { view: 'commission', sel: '#mon-add', t: 'Commission: Add Each Month', p: 'Enter the month\'s sales and GP and your expected commission works itself out from your plan. Add what you were actually paid to catch a short pay.' },
-  { view: 'commission', sel: '#view-commission .kpis', t: 'How You Are Doing', p: 'Latest month, change from the month before, year to date, and paid against expected.' },
+  { view: 'accounts', sel: '#acc-list > li', t: 'Each Account', p: 'Tap a card for contacts, history, sales, quotes and any special rate. The Call, Text, Email and Visit buttons log themselves.' },
+  { view: 'sales', sel: '#view-sales .kpis', needSales: true, t: 'Sales', p: 'Every order with its sale and GP. Pick a month or search. These feed the Commission tab.' },
+  { view: 'commission', sel: '#mon-add', t: 'Commission: Your Months', p: 'Sales you log fill in each month for you. Type in the final sales and GP when you have them, and what you were paid, to catch a short pay.' },
+  { view: 'commission', sel: '#view-commission .kpis', t: 'How You Are Doing', p: 'Latest month, year to date, and paid against expected. Tap How It\'s Worked Out to see where a number comes from.' },
   { view: 'commission', sel: '#target-box', t: 'Target And Quota', p: 'How close you are to your target, or to your quarterly or yearly quota if your plan has one.' },
-  { view: 'commission', sel: '#view-commission .chart-tg', t: 'Charts', p: 'Tap the chart icon on a table to open a bar or pie chart.' },
-  { view: 'settings', sel: '#set-menu', t: 'Settings: Tap A Row To Open It', p: 'Each row opens one part of Settings. Next, a quick look inside the ones that matter most.' },
-  { view: 'settings', grp: 'plan', sel: '#tiers', t: 'Commission Plan: Your Rates', p: 'Pick whether you are paid on GP or sales, then your rate steps, like 10% up to a 25% margin and 12% above it. Your commission everywhere in the app comes from this.' },
-  { view: 'settings', grp: 'plan', sel: '#set-qper', up: '.field', t: 'Quota, Bonus And Draw', p: 'Further down the plan: a monthly, quarterly or yearly quota, a bonus for hitting it, base pay, a draw, and special rates for certain products or accounts. Skip anything your plan doesn\'t have.' },
-  { view: 'settings', grp: 'target', sel: '#set-target', up: '.field', t: 'Your Monthly Target', p: 'This drives the progress bars on Today and Commission, and the monthly check-in. Here you also set when your year starts and CAD or USD.' },
-  { view: 'settings', grp: 'follow', sel: '#set-flag-c', up: 'label', t: 'Follow-Ups, Visits And Reminders', p: 'Choose how long before an account is flagged for no contact, how often each one needs a visit, and turn on reminders for follow-ups that are due.' },
-  { view: 'settings', grp: 'products', sel: '#cat-list', t: 'Product Types', p: 'The list you pick from when you log a sale. Rename, add or remove groups and products so it matches what you sell.' },
-  { view: 'settings', grp: 'look', sel: '#set-colors', t: 'Customize And Colour', p: 'Pick the main colour, and hide what you don\'t use, like the Call, Text and Email buttons or the Sales tab.' },
-  { view: 'settings', grp: 'data', sel: '#d-export', up: '.row-btns', t: 'Your Data: Back It Up', p: 'Everything lives on this phone only. Save a backup now and then. This is also where you restore a backup, import accounts from a spreadsheet, export to Excel or print a report.' },
-  { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. You can take this tour again from Settings any time.' }
+  { view: 'commission', sel: '#view-commission .chart-tg', t: 'Charts', p: 'Tap the chart icon on a table to show or hide its chart.' },
+  { view: 'settings', sel: '#set-menu', t: 'Settings: Tap A Row To Open It', p: 'Each row opens one part of Settings. Words Explained covers any term you don\'t know. Next, a look inside the main ones.' },
+  { view: 'settings', grp: 'plan', sel: '#tiers', t: 'Commission Plan: Your Rates', p: 'Set what you are paid on, GP or sales, and your rates, like 10% up to a 25% margin and 12% above it. If you change your plan later, RepBook asks for a start month, so earlier months keep the old plan.' },
+  { view: 'settings', grp: 'plan', sel: '#plan-extras', t: 'Quota, Bonus And Draw', p: 'These are optional: a quota, a bonus for hitting it, base pay, a draw, and special rates for some products. Skip anything your plan doesn\'t have.' },
+  { view: 'settings', grp: 'target', sel: '#set-target', up: '.field', t: 'Your Monthly Target', p: 'This drives the progress bars on Today and Commission. You also set when your year starts and CAD or USD here.' },
+  { view: 'settings', grp: 'follow', sel: '#set-flag-c', up: 'label', t: 'Follow-Ups, Visits And Reminders', p: 'Choose how long before an account is flagged for no contact, how often each one needs a visit, and turn on reminders.' },
+  { view: 'settings', grp: 'products', sel: '#cat-list', t: 'Product Types', p: 'The list you pick from when you log a sale. Change it to match what you sell.' },
+  { view: 'settings', grp: 'look', sel: '#set-colors', t: 'Customize And Colour', p: 'Pick the main colour, and hide what you don\'t use, like the Sales tab.' },
+  { view: 'settings', grp: 'data', sel: '#d-export', up: '.row-btns', t: 'Your Data: Back It Up', p: 'Everything lives on this device only, so save a backup now and then. You can also import accounts from a spreadsheet, export to Excel or print a report here.' },
+  { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. Something missing or annoying? Tell the rep who gave you RepBook. What to tell them is at the top of Version And Feedback. You can take this tour again from Settings any time.' }
 ];
 let tourI = -1, tourEls = null, tourTarget = null, tourPrev = null;
+let tourY = 0, tourTouch = null, tourUndo = []; // where the page is held, where a touch started, what to put back at the end
 const tourList = () => TOUR.filter((s) => !s.needSales || db.settings.trackSales);
 function tourStart() {
   if (tourEls) return;
@@ -3475,6 +3804,7 @@ function tourStart() {
   const spot = el('div', 'tour-spot');
   spot.setAttribute('aria-hidden', 'true');
   const card = el('div', 'tour-card');
+  const body = el('div', 'tour-body'); // the words scroll if the screen is too short; the buttons always show
   const n = el('p', 'tour-n');
   const t = el('h2');
   t.id = 'tour-t';
@@ -3489,15 +3819,56 @@ function tourStart() {
   next.addEventListener('click', () => tourStep(1));
   const btns = el('div', 'tour-btns');
   btns.append(skip, el('span', 'tour-gap'), back, next);
-  card.append(n, t, p, btns);
+  body.append(n, t, p);
+  card.append(body, btns);
   wrap.append(spot, card);
   document.body.append(wrap);
-  tourEls = { wrap, spot, card, n, t, p, back, next, skip };
+  tourEls = { wrap, spot, card, body, n, t, p, back, next, skip };
   tourPrev = document.activeElement;
-  document.addEventListener('keydown', tourKey);
-  window.addEventListener('resize', tourPlace);
-  window.addEventListener('scroll', tourPlace, { passive: true });
+  tourLock();
   tourGo(0);
+}
+/* Nothing behind the tour can be scrolled, zoomed or tapped (v34). iPhone Safari ignores overflow: hidden, so
+   touches are stopped too. The page stays in normal flow, so the tour can still scroll it to each part. */
+function tourLock() {
+  const root = document.documentElement;
+  const on = (tg, type, fn) => {
+    const opt = { capture: true, passive: false };
+    tg.addEventListener(type, fn, opt);
+    tourUndo.push(() => tg.removeEventListener(type, fn, opt));
+  };
+  const cls = window.innerWidth > root.clientWidth ? ['tour-on', 'tour-gut'] : ['tour-on']; // keep the scrollbar's space, so nothing shifts
+  root.classList.add(...cls);
+  tourUndo.push(() => root.classList.remove(...cls));
+  for (const x of document.body.children) {
+    if (x === tourEls.wrap || x.inert) continue;
+    x.inert = true;
+    tourUndo.push(() => { x.inert = false; });
+  }
+  on(document, 'keydown', tourKey);
+  on(document, 'touchstart', (e) => { tourTouch = e.touches.length === 1 ? e.touches[0].clientY : null; });
+  on(document, 'touchmove', (e) => {
+    const t = e.touches[0];
+    if (!tourFree(e, e.touches.length === 1 && tourTouch != null ? tourTouch - t.clientY : 0) && e.cancelable) e.preventDefault();
+  });
+  on(document, 'wheel', (e) => { if (!tourFree(e, e.ctrlKey ? 0 : e.deltaY) && e.cancelable) e.preventDefault(); });
+  ['gesturestart', 'gesturechange'].forEach((g) => on(document, g, (e) => { if (!tourZoomed()) e.preventDefault(); })); // pinch in Safari
+  on(tourEls.wrap, 'mousedown', (e) => { if (!e.target.closest('button')) e.preventDefault(); }); // keep focus on the buttons
+  on(window, 'resize', tourFit);
+  if (window.visualViewport) on(window.visualViewport, 'resize', () => { if (!tourZoomed()) tourFit(); });
+  on(window, 'scroll', () => { // anything that still got through: put the page back
+    if (!tourZoomed() && Math.abs(window.scrollY - tourY) > 1) window.scrollTo(0, tourY);
+    tourPlace();
+  });
+}
+// Someone already zoomed in must be able to move around and zoom out, or they couldn't reach the buttons.
+const tourZoomed = () => !!window.visualViewport && window.visualViewport.scale > 1.05;
+// May this touch or wheel scroll? Only the tour's own words, and only while there's more to see that way.
+function tourFree(e, dy) {
+  if (tourZoomed()) return true;
+  const b = tourEls.body;
+  if (!dy || !b.contains(e.target)) return false;
+  return dy < 0 ? b.scrollTop > 0 : b.scrollTop + b.clientHeight < b.scrollHeight - 1;
 }
 function tourStep(dir) {
   const list = tourList();
@@ -3518,8 +3889,6 @@ function tourGo(i) {
   let tg = s.sel ? document.querySelector(s.sel) : null;
   if (tg && s.up) tg = tg.closest(s.up) || tg;
   tourTarget = tg && tg.getClientRects().length ? tg : null;
-  if (!tourTarget) window.scrollTo(0, 0);
-  else if (getComputedStyle(tourTarget).position !== 'fixed') tourTarget.scrollIntoView({ block: 'center' });
   const list = tourList();
   const pos = list.indexOf(s);
   E.n.textContent = (pos + 1) + ' of ' + list.length;
@@ -3528,21 +3897,38 @@ function tourGo(i) {
   E.back.setAttribute('aria-disabled', pos === 0 ? 'true' : 'false');
   E.next.textContent = pos === list.length - 1 ? 'Done' : 'Next';
   E.skip.hidden = pos === list.length - 1;
+  tourFit();
+  E.body.scrollTop = 0;
+  E.next.focus({ preventScroll: true });
+}
+// Scroll the page to this step's target, then place the highlight and the card.
+function tourFit() {
+  if (!tourEls) return;
+  const E = tourEls;
+  tourPlace(); // sizes the card
+  if (!tourTarget) window.scrollTo(0, 0);
+  else if (getComputedStyle(tourTarget).position !== 'fixed') {
+    const r = tourTarget.getBoundingClientRect();
+    let top = (E.wrap.clientHeight - r.height) / 2;
+    if (top < E.card.offsetHeight + 26) top = document.querySelector('.top').offsetHeight + 12; // no room for the card when centred
+    window.scrollTo(0, window.scrollY + r.top - top);
+  }
+  tourY = window.scrollY;
   tourPlace();
-  E.next.focus();
 }
 function tourPlace() {
   if (!tourEls) return;
   const E = tourEls;
-  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const vw = E.wrap.clientWidth, vh = E.wrap.clientHeight;
   const cw = Math.min(360, vw - 24);
   E.card.style.width = cw + 'px';
+  E.card.style.maxHeight = vh - 16 + 'px';
   const ch = E.card.offsetHeight;
   if (!tourTarget) {
     E.spot.hidden = true;
     E.wrap.classList.add('dim');
     E.card.style.left = Math.round((vw - cw) / 2) + 'px';
-    E.card.style.top = Math.round(Math.max(12, (vh - ch) / 2)) + 'px';
+    E.card.style.top = Math.round(Math.max(8, (vh - ch) / 2)) + 'px';
     return;
   }
   E.wrap.classList.remove('dim');
@@ -3557,7 +3943,7 @@ function tourPlace() {
   let y;
   if (bot + 12 + ch <= vh - 8) y = bot + 12;
   else if (top - 12 - ch >= 8) y = top - 12 - ch;
-  else y = vh - ch - 8;
+  else y = top > vh / 3 ? 8 : vh - ch - 8; // no full gap: leave the start of the target showing
   const x = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), vw - cw - 12);
   E.card.style.left = Math.round(x) + 'px';
   E.card.style.top = Math.round(Math.max(8, y)) + 'px';
@@ -3565,8 +3951,13 @@ function tourPlace() {
 function tourKey(e) {
   if (!tourEls) return;
   if (e.key === 'Escape') { e.preventDefault(); tourEnd(); return; }
-  if (e.key === 'ArrowRight') { e.preventDefault(); tourStep(1); return; }
-  if (e.key === 'ArrowLeft') { e.preventDefault(); tourStep(-1); return; }
+  const mod = e.altKey || e.ctrlKey || e.metaKey;
+  if (e.key === 'ArrowRight' && !mod) { e.preventDefault(); tourStep(1); return; }
+  if (e.key === 'ArrowLeft' && !mod) { e.preventDefault(); tourStep(-1); return; }
+  const by = { ArrowUp: -48, ArrowDown: 48, PageUp: -160, PageDown: 160, Home: -1e5, End: 1e5 }[e.key];
+  if (by) { e.preventDefault(); tourEls.body.scrollTop += by; return; }
+  // Space and Enter press the focused tour button, and do nothing anywhere else.
+  if ((e.key === ' ' || e.key === 'Enter') && !tourEls.card.contains(document.activeElement)) { e.preventDefault(); return; }
   if (e.key === 'Tab') { // keep focus on the tour card
     const f = [tourEls.skip, tourEls.back, tourEls.next].filter((b) => b.getAttribute('aria-disabled') !== 'true');
     const at = f.indexOf(document.activeElement);
@@ -3579,9 +3970,7 @@ function tourEnd() {
   tourEls.wrap.remove();
   tourEls = null;
   tourTarget = null;
-  document.removeEventListener('keydown', tourKey);
-  window.removeEventListener('resize', tourPlace);
-  window.removeEventListener('scroll', tourPlace);
+  tourUndo.splice(0).forEach((f) => f());
   tourMark();
   render();
   if (tourPrev && tourPrev.isConnected && !tourPrev.closest('[hidden]')) tourPrev.focus();
@@ -4001,7 +4390,7 @@ function renderBackupNudge() {
   for (const a of db.accounts) { if (a.added && a.added < first) first = a.added; for (const l of a.log) if (l.d < first) first = l.d; }
   for (const o of db.orders) if (o.d < first) first = o.d;
   const used = last || daysSince(first) >= 7 || !db.accounts.some((a) => a.added); // older books (no added dates) keep the old rule
-  const show = db.accounts.length >= 3 && age >= 14 && used && !(snooze && snooze > t) && !tourEls;
+  const show = db.accounts.length >= 3 && age >= 14 && used && !(snooze && snooze > t) && !tourEls && $('tod-start').hidden;
   box.hidden = !show;
   if (!show) return;
   $('tod-bak-t').textContent = last ? 'Your last backup was ' + age + ' days ago.' : 'You haven’t saved a backup yet.';

@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=33">
-<script src="guard.js?v=33"></script>
-<script src="app.js?v=33" defer></script>
+<link rel="stylesheet" href="style.css?v=34">
+<script src="guard.js?v=34"></script>
+<script src="app.js?v=34" defer></script>
 </head>
 <body>
 <header class="top">
@@ -43,6 +43,12 @@
     <div id="tour-hi" class="panel tour-hi" hidden>
       <p><b>New To RepBook?</b> A two-minute tour shows you around.</p>
       <div class="row-btns"><button type="button" class="btn primary" id="tour-hi-go">Take The Tour</button><button type="button" class="btn" id="tour-hi-no">No Thanks</button></div>
+    </div>
+    <div id="tod-start" class="panel" hidden>
+      <div class="panel-h"><h2>Getting Started</h2><span id="st-n" class="st-n"></span></div>
+      <p class="hint">Four quick steps and RepBook is ready to work for you.</p>
+      <ol id="st-list" class="st-list"></ol>
+      <button type="button" class="link st-hide" id="st-hide">Hide This List</button>
     </div>
     <div id="tod-check" class="panel tod-check" hidden></div>
     <div id="tod-month" class="panel"></div>
@@ -127,7 +133,7 @@
     <p class="sum"><span id="plan-line"></span> <button type="button" class="link" id="plan-go">Change Plan</button></p>
     <p class="sum" id="draw-line" hidden></p>
     <div class="kpis">
-      <div class="kpi"><small>Latest Month</small><b id="k-latest">—</b><span id="k-latest-s"></span></div>
+      <div class="kpi"><small>Latest Month</small><b id="k-latest">—</b><span id="k-latest-s"></span><button type="button" class="link how" id="k-how" hidden>How It's Worked Out</button></div>
       <div class="kpi"><small>Vs Month Before</small><b id="k-change">—</b><span id="k-change-s"></span></div>
       <div class="kpi"><small>Year To Date</small><b id="k-ytd">—</b><span id="k-ytd-s"></span></div>
       <div class="kpi"><small>Paid Vs Expected</small><b id="k-gap">—</b><span id="k-gap-s"></span></div>
@@ -197,46 +203,93 @@
     <ul id="set-menu" class="set-menu" aria-label="Settings"></ul>
 
     <div class="panel" data-grp="plan" hidden>
-      <h2>Commission Plan</h2>
-      <p class="hint">How you get paid. One step is a flat rate. Add steps if your rate goes up with your GP % or once you pass a dollar amount.</p>
-      <label class="field"><span>Paid On</span>
-        <select id="set-basis"><option value="gp">Gross Profit (GP)</option><option value="sales">Sales</option></select>
+      <div class="panel-h"><h2>Commission Plan</h2><button type="button" class="link how" data-words>Words Explained</button></div>
+      <p class="hint" id="plan-new">Right now RepBook uses 10% of GP. If that isn't your plan, change it here.</p>
+      <fieldset class="pick" id="plan-kind">
+        <legend>How Do You Get Paid?</legend>
+        <label><input type="radio" name="plan-kind" value="flat"><span><b>One Flat Rate</b><small>The same % every time, like 10%.</small></span></label>
+        <label><input type="radio" name="plan-kind" value="gpPct"><span><b>My Rate Goes Up With My GP %</b><small>Better margins pay more, like 10% normally and 12% once you reach 25% GP.</small></span></label>
+        <label><input type="radio" name="plan-kind" value="amount"><span><b>My Rate Goes Up As I Sell More</b><small>Bigger months pay more, like 5% on the first $20,000 and 8% after that.</small></span></label>
+      </fieldset>
+      <label class="field"><span>My Commission Is A % Of</span>
+        <select id="set-basis"><option value="gp">Gross Profit (GP)</option><option value="sales">Total Sales</option></select>
       </label>
-      <label class="field"><span>Rate Goes Up With</span>
-        <select id="set-stepby"><option value="gpPct">My GP %</option><option value="amount">My Monthly Total (Dollar Steps)</option></select>
+      <p class="hint" id="basis-h"></p>
+      <label class="field" id="set-stepmode-f"><span>When I Reach A Higher Step, The New Rate Pays On</span>
+        <select id="set-stepmode"><option value="above">Only The Part Above That Step</option><option value="whole">Everything I Sold That Month</option></select>
       </label>
-      <label class="field" id="set-stepmode-f"><span>How Dollar Steps Work</span>
-        <select id="set-stepmode"><option value="above">Rate Applies Above Each Step</option><option value="whole">Top Rate On The Whole Month</option></select>
-      </label>
-      <p class="hint" id="step-eg"></p>
-      <div class="tier-head"><span id="tier-from-h">When GP % Is At Least</span><span>Rate %</span><span></span></div>
+      <div class="tier-head" id="tier-head"><span id="tier-from-h">When GP % Is At Least</span><span>Rate %</span><span></span></div>
       <div id="tiers"></div>
-      <div class="row-btns">
+      <div class="row-btns" id="tier-add-r">
         <button type="button" class="btn" id="tier-add">+ Add Step</button>
       </div>
-      <h3 class="sub-h">Extras (Optional)</h3>
-      <p class="hint">Leave blank if your plan doesn't have them.</p>
-      <label class="field"><span>Bonus Is Based On</span>
-        <select id="set-qper"><option value="month">My Monthly Target</option><option value="quarter">A Quarterly Quota</option><option value="year">A Yearly Quota</option></select>
-      </label>
-      <label class="field" id="set-quota-f"><span id="set-quota-l">Quarterly Quota ($)</span><input id="set-quota" inputmode="decimal" maxlength="15"></label>
-      <p class="hint" id="set-quota-h"></p>
-      <label class="field"><span id="set-bonus-l">Bonus When I Hit It ($)</span><input id="set-bonus" inputmode="decimal" maxlength="12" placeholder="e.g. 500"></label>
-      <label class="field"><span id="set-accel-l">Extra Rate On Everything Above Target (%)</span><input id="set-accel" inputmode="decimal" maxlength="6" placeholder="e.g. 2"></label>
-      <label class="field"><span>Base Pay Per Month ($)</span><input id="set-base" inputmode="decimal" maxlength="12" placeholder="e.g. 4000"></label>
-      <label class="field"><span>Draw Per Month ($)</span><input id="set-draw" inputmode="decimal" maxlength="12" placeholder="e.g. 3000"></label>
-      <label class="field" id="set-drawtype-f"><span>Draw Type</span>
-        <select id="set-drawtype"><option value="rec">Recoverable (Paid Back Later)</option><option value="non">Guaranteed (Never Paid Back)</option></select>
-      </label>
-      <p class="hint" id="set-draw-h"></p>
-      <h3 class="sub-h">Special Rates By Product Or Group</h3>
-      <p class="hint">If some products pay a different rate. Type a product (e.g. Lighting) or a whole group from Product Types (e.g. HVAC). Matches the product on each sale in the Sales tab; a product rate wins over its group's. A special rate on an account wins over both. Set account rates in Edit on each account.</p>
-      <div class="tier-head" id="prate-head"><span>Product</span><span>Rate %</span><span></span></div>
-      <div id="prates"></div>
-      <datalist id="prate-list"></datalist>
-      <div class="row-btns"><button type="button" class="btn" id="prate-add">+ Add Product Rate</button></div>
-      <div class="row-btns"><button type="button" class="btn primary" id="plan-save">Save Plan</button></div>
-      <p id="plan-msg" class="msg" role="status"></p>
+      <div class="hint" id="step-eg"></div>
+
+      <section class="eg" aria-labelledby="eg-h">
+        <h3 id="eg-h">Check It With An Example</h3>
+        <p class="hint">Try a month you remember. This is only a test and doesn't change your numbers.</p>
+        <div class="two">
+          <label class="field"><span>Sales ($)</span><input id="eg-sales" inputmode="decimal" maxlength="12" value="40000"></label>
+          <label class="field" id="eg-gp-f"><span>GP ($)</span><input id="eg-gp" inputmode="decimal" maxlength="12" value="10000"></label>
+        </div>
+        <p id="eg-out" role="status"></p>
+        <ul id="eg-list"></ul>
+      </section>
+
+      <section id="plan-extras" aria-labelledby="extras-h">
+        <h3 class="sub-h" id="extras-h">Does Your Plan Have Any Of These?</h3>
+        <p class="hint">Tap one to set it up. Skip the rest.</p>
+        <details class="ext" id="ext-bonus">
+          <summary><b>Bonus Or Quota</b><span class="ext-v" id="ext-bonus-v"></span><small>Extra money when you hit a sales goal.</small></summary>
+          <div class="ext-in">
+            <label class="field"><span>My Goal Is</span>
+              <select id="set-qper"><option value="month">A Monthly Target</option><option value="quarter">A Quarterly Quota</option><option value="year">A Yearly Quota</option></select>
+            </label>
+            <label class="field" id="set-btarget-f"><span id="set-btarget-l">Monthly Target (GP $)</span><input id="set-btarget" inputmode="decimal" maxlength="15" placeholder="e.g. 25000"></label>
+            <label class="field" id="set-quota-f"><span id="set-quota-l">Quarterly Quota ($)</span><input id="set-quota" inputmode="decimal" maxlength="15"></label>
+            <p class="hint" id="set-quota-h"></p>
+            <label class="field"><span id="set-bonus-l">Bonus When I Hit It ($)</span><input id="set-bonus" inputmode="decimal" maxlength="12" placeholder="e.g. 500"></label>
+            <label class="field"><span id="set-accel-l">Extra Rate On Everything Above Target (%)</span><input id="set-accel" inputmode="decimal" maxlength="6" placeholder="e.g. 2"></label>
+            <p class="hint">Fill in the bonus, the extra rate or both. Leave blank what your plan doesn't have.</p>
+          </div>
+        </details>
+        <details class="ext" id="ext-base">
+          <summary><b>Base Pay</b><span class="ext-v" id="ext-base-v"></span><small>A set amount every month, on top of commission.</small></summary>
+          <div class="ext-in">
+            <label class="field"><span>Base Pay Per Month ($)</span><input id="set-base" inputmode="decimal" maxlength="12" placeholder="e.g. 4000"></label>
+            <p class="hint">Leave blank if you're paid commission only.</p>
+          </div>
+        </details>
+        <details class="ext" id="ext-draw">
+          <summary><b>Draw</b><span class="ext-v" id="ext-draw-v"></span><small>A minimum you're paid in a slow month, often as an advance on later commission.</small></summary>
+          <div class="ext-in">
+            <label class="field"><span>Draw Per Month ($)</span><input id="set-draw" inputmode="decimal" maxlength="12" placeholder="e.g. 3000"></label>
+            <label class="field" id="set-drawtype-f"><span>Do I Pay It Back?</span>
+              <select id="set-drawtype"><option value="rec">Yes, From Later Months (Recoverable)</option><option value="non">No, I Keep It (Guaranteed)</option></select>
+            </label>
+            <p class="hint" id="set-draw-h"></p>
+          </div>
+        </details>
+        <details class="ext" id="ext-prod">
+          <summary><b>Special Product Rates</b><span class="ext-v" id="ext-prod-v"></span><small>Some products pay a different rate.</small></summary>
+          <div class="ext-in">
+            <p class="hint">Type a product, like Lighting, or a whole group from Product Types, like HVAC. It's used on sales you log in the Sales tab. If both match, the product's rate is used.</p>
+            <div class="tier-head" id="prate-head"><span>Product Or Group</span><span>Rate %</span><span></span></div>
+            <div id="prates"></div>
+            <datalist id="prate-list"></datalist>
+            <div class="row-btns"><button type="button" class="btn" id="prate-add">+ Add Product Rate</button></div>
+            <p class="hint ext-end">Is it one customer that pays differently? Open that account, tap Edit and set its rate there. An account's rate is used before a product's.</p>
+          </div>
+        </details>
+      </section>
+
+      <div class="plan-bar">
+        <p id="plan-msg" class="msg" role="status"></p>
+        <div class="plan-bar-r">
+          <span class="plan-eg" aria-hidden="true"><small>Example Pays</small><b id="eg-bar"></b></span>
+          <button type="button" class="btn primary" id="plan-save">Save Plan</button>
+        </div>
+      </div>
       <div id="plan-past" hidden>
         <h3 class="sub-h">Earlier Plans</h3>
         <p class="hint">These months keep the plan they had when you changed it.</p>
@@ -334,14 +387,15 @@
     </div>
 
     <div class="panel" data-grp="about" hidden>
-      <h2>Version</h2>
-      <p id="ver-now" class="ver-now"></p>
-      <ol id="ver-list" class="ver-list"></ol>
+      <h2>Tell Me What You Think</h2>
+      <div class="row-btns fb-go"><button type="button" class="btn primary" id="fb-open" aria-haspopup="dialog">Send Feedback</button></div>
+      <p class="hint">This is an early test. What's missing, what's annoying, and would you pay $5 a month for it?</p>
     </div>
 
     <div class="panel" data-grp="about" hidden>
-      <h2>Tell Me What You Think</h2>
-      <p class="hint">This is an early test. What's missing, what's annoying, and would you pay $5 a month for it? Tell the rep who sent it to you.</p>
+      <h2>Version</h2>
+      <p id="ver-now" class="ver-now"></p>
+      <ol id="ver-list" class="ver-list"></ol>
     </div>
   </section>
 </main>
@@ -489,6 +543,7 @@
       <label class="field"><span>Gross Profit (GP)</span><input name="gp" inputmode="decimal" maxlength="15" placeholder="0"></label>
     </div>
     <p class="preview" id="f-mon-prev"></p>
+    <button type="button" class="link how" id="f-mon-how" hidden>How It's Worked Out</button>
     <p class="hint" id="f-mon-ord"></p>
     <div class="row-btns" id="f-mon-use-row" hidden><button type="button" class="btn" id="f-mon-use">Use Sales Tab Totals</button></div>
     <label class="field"><span>Bonus Or Spiff This Month (Optional)</span><input name="bonus" inputmode="decimal" maxlength="15" placeholder="0"></label>
@@ -607,6 +662,22 @@
   </form>
 </dialog>
 
+<!-- How a month's pay is worked out -->
+<dialog id="dlg-pay" class="sheet" aria-labelledby="pay-h">
+  <div class="sheet-h"><h2 id="pay-h">How Your Pay Is Worked Out</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+  <p class="hint" id="pay-from"></p>
+  <ul id="pay-list" class="pay-list"></ul>
+  <p class="hint" id="pay-plan"></p>
+  <div class="row-btns end"><button type="button" class="btn" data-words>Words Explained</button><button type="button" class="btn primary" data-close>Close</button></div>
+</dialog>
+
+<!-- Words explained -->
+<dialog id="dlg-words" class="sheet" aria-labelledby="words-h">
+  <div class="sheet-h"><h2 id="words-h">Words Explained</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+  <dl id="words-list" class="words"></dl>
+  <div class="row-btns end"><button type="button" class="btn primary" data-close>Close</button></div>
+</dialog>
+
 <!-- When a plan change starts -->
 <dialog id="dlg-plan" class="sheet" aria-labelledby="f-plan-h">
   <form id="f-plan" novalidate>
@@ -623,6 +694,18 @@
       <button type="submit" class="btn primary">Save</button>
     </div>
   </form>
+</dialog>
+
+<!-- Feedback: a note for now, until sending is built -->
+<dialog id="dlg-fb" class="sheet" aria-labelledby="fb-h">
+  <div class="sheet-h"><h2 id="fb-h">Sending Is Coming Later</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+  <p>You can't send feedback from the app yet. For now, tell the rep who gave you RepBook:</p>
+  <ul>
+    <li>What's missing?</li>
+    <li>What's annoying?</li>
+    <li>Would you pay $5 a month for it?</li>
+  </ul>
+  <div class="row-btns end"><button type="button" class="btn primary" data-close>OK</button></div>
 </dialog>
 
 <!-- Account sales for a month -->
