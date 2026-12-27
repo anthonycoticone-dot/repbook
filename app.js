@@ -9,6 +9,10 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 36, date: '2026-12-26', items: [
+    'A sale with no GP entered no longer lowers the GP % on the account\'s page or in the printed report',
+    'Dates in the printed report stay on one line, so it takes fewer pages'
+  ] },
   { v: 35, date: '2026-12-26', items: [
     'Restoring a backup now checks that the file is really from RepBook, and that it fits on your device, before replacing anything',
     'Very large backups can be restored, and new backup files are smaller',
@@ -652,12 +656,12 @@ function acctMonths(a) {
     const sums = new Map();
     for (const o of db.orders) {
       const k = o.acct + '|' + o.d.slice(0, 7);
-      const x = sums.get(k) || { acct: o.acct, month: o.d.slice(0, 7), sales: 0, gp: 0, hasG: false, n: 0 };
+      const x = sums.get(k) || { acct: o.acct, month: o.d.slice(0, 7), sales: 0, gp: 0, hasG: false, gpSales: 0, n: 0 };
       x.sales += o.sale || 0; x.n++;
-      if (o.gp != null) { x.gp += o.gp; x.hasG = true; }
+      if (o.gp != null) { x.gp += o.gp; x.gpSales += o.sale || 0; x.hasG = true; }
       sums.set(k, x);
     }
-    for (const x of sums.values()) put(x.acct, { month: x.month, sales: x.sales, gp: x.hasG ? x.gp : null, src: 'orders', n: x.n });
+    for (const x of sums.values()) put(x.acct, { month: x.month, sales: x.sales, gp: x.hasG ? x.gp : null, gpSales: x.gpSales, src: 'orders', n: x.n });
     for (const acc of db.accounts) for (const r of acc.sales) put(acc.id, { ...r, src: 'manual' });
   }
   const m = amCache.get(a.id);
@@ -1916,7 +1920,7 @@ function renderAcctStats(a) {
   const ly = rows.filter((r) => fiscal(r.month).startYear === fy - 1 && r.month <= lyEnd);
   const l12 = rows.filter((r) => r.month > addMonths(now, -12) && r.month <= now);
   const sales = sum(ytd, 'sales'), gpRows = ytd.filter((r) => r.gp != null), gp = sum(gpRows, 'gp');
-  const gpSales = sum(gpRows, 'sales');
+  const gpSales = gpRows.reduce((t, r) => t + (r.gpSales != null ? r.gpSales : r.sales || 0), 0); // a sale with no GP can't pull the % down
   const lySales = sum(ly, 'sales');
   const yLabel = db.settings.fyStart === 1 ? String(fy) : 'FY' + String(fy).slice(2) + '/' + String(fy + 1).slice(2);
   const k = el('div', 'kpis two-only');
@@ -2079,7 +2083,7 @@ function rTable(heads, rows, nums) {
   const tb = el('tbody');
   for (const r of rows) {
     const tr = el('tr', r.cls || null);
-    r.cells.forEach((c, i) => tr.append(el('td', nums.includes(i) ? 'num' : null, c)));
+    r.cells.forEach((c, i) => tr.append(el('td', nums.includes(i) ? 'num' : heads[i] === 'Date' ? 'day' : null, c)));
     tb.append(tr);
   }
   t.append(thead, tb);
@@ -2137,11 +2141,14 @@ function buildReport(by, val) {
 
   box.append(el('h2', null, 'Sales By Account'));
   const accRows = db.accounts.map((a) => {
-    let sl = 0, g = 0, any = false;
-    for (const x of acctMonths(a)) if (inP(x.month)) { sl += x.sales || 0; g += x.gp || 0; any = true; }
-    return { a, sl, g, any };
+    let sl = 0, g = 0, gs = 0, any = false, hasG = false;
+    for (const x of acctMonths(a)) if (inP(x.month)) {
+      sl += x.sales || 0; any = true;
+      if (x.gp != null) { g += x.gp; gs += x.gpSales != null ? x.gpSales : x.sales || 0; hasG = true; }
+    }
+    return { a, sl, g, gs, hasG, any };
   }).filter((r) => r.any).sort((x, y) => y.g - x.g);
-  if (accRows.length) box.append(rTable(['Account', 'Sales', 'GP', 'GP %'], accRows.map((r) => ({ cells: [r.a.name, money(r.sl), money(r.g), pct(r.sl ? (r.g / r.sl) * 100 : null)] })), [1, 2, 3]));
+  if (accRows.length) box.append(rTable(['Account', 'Sales', 'GP', 'GP %'], accRows.map((r) => ({ cells: [r.a.name, money(r.sl), money(r.hasG ? r.g : null), pct(r.gs ? (r.g / r.gs) * 100 : null)] })), [1, 2, 3]));
   else box.append(el('p', null, 'No account sales for this period.'));
 
   box.append(el('h2', null, 'Every Sale Logged'));
@@ -2150,7 +2157,8 @@ function buildReport(by, val) {
     const rows = ords.map((o) => ({ cells: [dayLabel(o.d, true), acctName(o.acct), [o.product, o.note].filter(Boolean).join(' · '), money(o.sale, true), o.gp == null ? '' : money(o.gp, true), pct(gpPctOf(o.sale, o.gp))] }));
     const tS = ords.reduce((t, o) => t + (o.sale || 0), 0);
     const tG = ords.reduce((t, o) => t + (o.gp || 0), 0);
-    rows.push({ cls: 'tot', cells: ['Total', ords.length + (ords.length === 1 ? ' sale' : ' sales'), '', money(tS, true), money(tG, true), pct(tS ? (tG / tS) * 100 : null)] });
+    const tGS = ords.reduce((t, o) => t + (o.gp != null ? o.sale || 0 : 0), 0); // a sale with no GP can't pull the % down
+    rows.push({ cls: 'tot', cells: ['Total', ords.length + (ords.length === 1 ? ' sale' : ' sales'), '', money(tS, true), money(tG, true), pct(tGS ? (tG / tGS) * 100 : null)] });
     box.append(rTable(['Date', 'Customer', 'Product / Note', 'Sale', 'GP', 'GP %'], rows, [3, 4, 5]));
   } else box.append(el('p', null, 'No sales logged in the Sales tab for this period.'));
 

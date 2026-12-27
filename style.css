@@ -293,6 +293,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.6); }
   .print-area th, .print-area td { text-align: left; padding: 3pt 6pt; border-bottom: 1px solid #ccc; vertical-align: top; }
   .print-area th { border-bottom: 1px solid #000; }
   .print-area .num { text-align: right; white-space: nowrap; }
+  .print-area .day { white-space: nowrap; }
   .print-area tr { page-break-inside: avoid; }
   .print-area tr.tot td { font-weight: 700; border-top: 1px solid #000; }
 }
