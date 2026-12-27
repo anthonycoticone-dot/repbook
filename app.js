@@ -9,6 +9,11 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 38, date: '2026-12-27', items: [
+    'Slimmer account cards, so more fit on the screen: the name and 12-month GP on top, then one line with the most urgent thing (a late follow-up, a visit due, a call due, or what is next)',
+    'Call, Text and Email no longer show greyed out. If an account has no phone number or email, that button is left out',
+    'On an account, Call, Log Call, + Quote and + Sale stay at the bottom of the screen while you scroll'
+  ] },
   { v: 37, date: '2026-12-26', items: [
     'Adding a note no longer counts as contacting the account, and it leaves your next follow-up alone',
     'A new quote never replaces a follow-up the account already has',
@@ -749,47 +754,59 @@ function contactLinks(a) {
 }
 function actBtn(label, cls, href, onClick) {
   const x = el(href === null ? 'button' : 'a', 'act ' + cls, label);
-  if (href === null) { x.type = 'button'; x.addEventListener('click', onClick); }
-  else if (href) { x.href = href; x.addEventListener('click', onClick); }
-  else { x.setAttribute('aria-disabled', 'true'); x.title = cls === 'a-mail' ? 'No email saved' : 'No phone number saved'; }
+  if (href === null) x.type = 'button'; else x.href = href;
+  x.addEventListener('click', onClick);
   return x;
 }
+// Call / Text / Email for a card. A button with no number or email behind it is left out (v38).
+function contactBtns(a, types) {
+  if (!db.settings.showContact) return [];
+  const L = contactLinks(a);
+  return [['Call', 'a-call', L.tel, 'call'], ['Text', 'a-text', L.sms, 'text'], ['Email', 'a-mail', L.mail, 'email']]
+    .filter((x) => x[2] && types.includes(x[3]))
+    .map(([label, cls, href, type]) => actBtn(label, cls, href, () => touch(a.id, type)));
+}
+// The one thing to know about an account (v38): [amber words, the rest]. Most urgent first:
+// follow-up late or today, visit due, not contacted in a while, next follow-up, then who and when.
+function statusBits(a, d, stale) {
+  const lv = lastVisit(a);
+  const seen = lv ? 'Visited ' + ageText(daysSince(lv)).toLowerCase() : 'Not visited yet';
+  const over = visitFlag(a) && visitOver(a) > 0;
+  if (sortBy === 'visit' && visitFlag(a)) return [over ? 'Visit due' : '', seen]; // the line matches the sort
+  const what = a.next ? TYPE_WORD[a.nextType] + (a.nextNote ? ': ' + a.nextNote : '') : '';
+  const n = a.next ? daysUntil(a.next) : 1;
+  if (n < 0) return [-n === 1 ? '1 day late' : -n + ' days late', what];
+  if (n === 0) return ['Today', what];
+  if (over) return ['Visit due', seen];
+  const spoke = a.last ? 'Contacted ' + ageText(daysSince(a.last)).toLowerCase() : 'Not contacted yet';
+  if (d > stale) return ['Call due', spoke];
+  if (a.next) return ['', 'Next: ' + nextText(a)];
+  return ['', (a.contact ? a.contact + ' · ' : '') + spoke];
+}
 function card(a, d, end, stale) {
-  const li = el('li', 'has-acts' + (d > stale && kind !== 'Follow' ? ' stale' : ''));
+  const li = el('li', 'has-acts');
   const b = el('button', 'card-b');
   b.type = 'button';
   const top = el('div', 'card-top');
   top.append(el('b', null, a.name));
+  b.append(top);
   if (kind === 'Follow') {
     const n = daysUntil(a.next);
     top.append(el('span', 'age ' + (n < 0 ? 'late' : n === 0 ? 'due' : ''), n < 0 ? 'Late' : n === 0 ? 'Today' : dayLabel(a.next, true)));
-  } else top.append(el('span', 'age', ageText(daysSince(a.last))));
-  b.append(top);
-  if (kind === 'Follow') {
     b.append(el('span', 'card-sub ink', TYPE_WORD[a.nextType] + (a.nextNote ? ': ' + a.nextNote : '')));
     if (a.contact) b.append(el('span', 'card-sub', a.contact + (a.kind === 'Prospect' ? ' · Prospect' : '')));
   } else {
-    if (a.contact) b.append(el('span', 'card-sub', a.contact));
-    if (a.next) b.append(el('span', 'card-sub next' + (daysUntil(a.next) <= 0 ? ' due' : ''), 'Next: ' + nextText(a)));
-    else if (a.buys) b.append(el('span', 'card-sub', 'Buys: ' + a.buys));
-    if (visitFlag(a)) {
-      const lv = lastVisit(a);
-      const over = visitOver(a);
-      const vl = el('span', 'card-sub', lv ? 'Visited ' + ageText(daysSince(lv)).toLowerCase() : 'Not visited yet');
-      if (over > 0) { vl.append(document.createTextNode(' · ')); vl.append(el('span', 'flag', 'Visit due')); }
-      b.append(vl);
-    }
     const g = gp12(a, end);
-    if (g) b.append(el('span', 'card-sub', money(g) + ' GP last 12 mo'));
+    if (g) top.append(el('span', 'age', money(g) + ' GP'));
+    const [hot, rest] = statusBits(a, d, stale);
+    const line = el('span', 'card-sub');
+    if (hot) line.append(el('span', 'flag', hot), document.createTextNode(rest ? ' · ' : ''));
+    line.append(document.createTextNode(rest));
+    b.append(line);
   }
   b.addEventListener('click', () => openView(a.id));
-  const L = contactLinks(a);
   const acts = el('div', 'card-acts');
-  if (db.settings.showContact) acts.append(
-    actBtn('Call', 'a-call', L.tel, () => touch(a.id, 'call')),
-    actBtn('Text', 'a-text', L.sms, () => touch(a.id, 'text')),
-    actBtn('Email', 'a-mail', L.mail, () => touch(a.id, 'email')));
-  acts.append(actBtn('Visit', 'a-visit', null, () => touch(a.id, 'visit')));
+  acts.append(...contactBtns(a, ['call', 'text', 'email']), actBtn('Visit', 'a-visit', null, () => touch(a.id, 'visit')));
   if (db.settings.trackSales) acts.append(actBtn('+ Sale', 'a-sale', null, () => openOrder(null, a.id)));
   li.append(b, acts);
   return li;
@@ -899,7 +916,7 @@ function renderAccounts() {
   empty.textContent = ofKind.length ? 'Nothing matches that search.'
     : kind === 'Account' ? 'No accounts yet. Tap the + button, then New Account, to put in your first one. Or load sample data in Settings to try it out.'
     : kind === 'Prospect' ? 'No prospects yet. Tap the + button, then New Account, and pick Prospect.'
-    : 'No follow-ups set. Open an account and tap Log A Call or Log A Visit to set the next one.';
+    : 'No follow-ups set. Open an account and tap Log Call or Log A Visit to set the next one.';
 }
 
 function openView(id) {
@@ -983,7 +1000,6 @@ function openView(id) {
   const ords = db.orders.filter((o) => o.acct === a.id).sort((x, y) => (x.d < y.d ? 1 : x.d > y.d ? -1 : 0));
   $('v-orders-wrap').hidden = !ords.length || !db.settings.trackSales;
   $('v-sale').hidden = !db.settings.trackSales;
-  $('v-contact-row').hidden = !db.settings.showContact;
   $('v-hist-wrap').hidden = !db.settings.showHistory;
   $('v-orders').replaceChildren(...ords.slice(0, 5).map((o) => orderItem(o, false)));
   const aq = db.quotes.filter((q) => q.acct === a.id).sort((x, y) => (y.stage === 'open') - (x.stage === 'open') || (x.d < y.d ? 1 : x.d > y.d ? -1 : 0));
@@ -1023,11 +1039,12 @@ function openView(id) {
   const L = contactLinks(a);
   for (const [idn, href] of [['v-call', L.tel], ['v-text', L.sms], ['v-mail', L.mail]]) {
     const ln = $(idn);
-    if (href) { ln.href = href; ln.removeAttribute('aria-disabled'); } else { ln.removeAttribute('href'); ln.setAttribute('aria-disabled', 'true'); }
+    ln.hidden = !href || !db.settings.showContact;
+    if (href) ln.href = href; else ln.removeAttribute('href');
   }
 
   const dlg = $('dlg-view');
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
 }
 
 for (const [idn, type] of [['v-call', 'call'], ['v-text', 'text'], ['v-mail', 'email']]) {
@@ -3524,7 +3541,7 @@ function todayCard(a, tag, tagCls, sub, logType) {
   li.append(b);
   if (!logType) return li;
   const acts = el('div', 'card-acts');
-  if (db.settings.showContact) acts.append(actBtn('Call', 'a-call', contactLinks(a).tel, () => touch(a.id, 'call')));
+  acts.append(...contactBtns(a, ['call']));
   acts.append(actBtn('Log ' + TYPE_WORD[logType], 'a-log', null, () => openLog(a.id, null, null, logType)));
   li.append(acts);
   return li;

@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=37">
-<script src="guard.js?v=37"></script>
-<script src="app.js?v=37" defer></script>
+<link rel="stylesheet" href="style.css?v=38">
+<script src="guard.js?v=38"></script>
+<script src="app.js?v=38" defer></script>
 </head>
 <body>
 <header class="top">
@@ -435,16 +435,10 @@
     <button type="button" class="x" data-close aria-label="Close">×</button>
   </div>
   <div id="v-next" class="next-box" hidden></div>
-  <div class="row-btns" id="v-contact-row">
-    <a id="v-call" class="btn">Call</a>
+  <div class="row-btns">
+    <button type="button" id="v-visit" class="btn">Log A Visit</button>
     <a id="v-text" class="btn">Text</a>
     <a id="v-mail" class="btn">Email</a>
-  </div>
-  <div class="row-btns">
-    <button type="button" id="v-log" class="btn">Log A Call</button>
-    <button type="button" id="v-visit" class="btn">Log A Visit</button>
-    <button type="button" id="v-quote" class="btn">+ Quote</button>
-    <button type="button" id="v-sale" class="btn primary">+ Add Sale</button>
   </div>
   <div id="v-stats" class="v-stats" hidden></div>
   <dl id="v-fields" class="fields"></dl>
@@ -467,6 +461,12 @@
   <div class="row-btns">
     <button type="button" id="v-edit" class="btn">Edit</button>
     <button type="button" id="v-del" class="btn danger">Delete</button>
+  </div>
+  <div class="v-bar" role="group" aria-label="Quick actions">
+    <a id="v-call" class="btn">Call</a>
+    <button type="button" id="v-log" class="btn">Log Call</button>
+    <button type="button" id="v-quote" class="btn">+ Quote</button>
+    <button type="button" id="v-sale" class="btn primary">+ Sale</button>
   </div>
 </dialog>
 
