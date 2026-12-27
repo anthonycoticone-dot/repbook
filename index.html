@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=36">
-<script src="guard.js?v=36"></script>
-<script src="app.js?v=36" defer></script>
+<link rel="stylesheet" href="style.css?v=37">
+<script src="guard.js?v=37"></script>
+<script src="app.js?v=37" defer></script>
 </head>
 <body>
 <header class="top">
@@ -519,11 +519,10 @@
       <label class="field"><span>Visit Every (Days)</span><input name="visitEvery" inputmode="numeric" maxlength="3" placeholder="Default"></label>
     </div>
     <label class="field"><span>Follow-Up About</span><input name="nextNote" maxlength="200" autocomplete="off"></label>
-    <div class="two">
-      <label class="field"><span>Special Rate (%)</span><input name="rate" inputmode="decimal" maxlength="6" placeholder="Normal plan"></label>
-      <label class="field"><span>Special Rate Until</span><input name="rateUntil" type="month"></label>
-    </div>
-    <p class="hint">Only if this account pays a different rate, like a new account or a house account. Leave Until blank if it never ends. Counts sales logged on the Sales tab.</p>
+    <label class="field"><span>Special Rate (%)</span><input name="rate" inputmode="decimal" maxlength="6" placeholder="Normal plan"></label>
+    <label class="field"><span>Special Rate From</span><input name="rateFrom" type="month"></label>
+    <label class="field"><span>Special Rate Until</span><input name="rateUntil" type="month"></label>
+    <p class="hint">Only if this account pays a different rate, like a new account or a house account. Months before From keep the rate they had; leave From blank to use this rate for every month. Leave Until blank if it never ends. Counts sales logged on the Sales tab.</p>
     <label class="field"><span>Notes</span><textarea name="notes" rows="3" maxlength="2000"></textarea></label>
     <p class="msg err" id="f-acc-err" role="alert"></p>
     <div class="row-btns end">
@@ -606,7 +605,8 @@
       <label class="field"><span>Date Quoted</span><input name="d" type="date"></label>
     </div>
     <label class="field"><span>Status</span><select name="stage"><option value="open">Open, waiting to hear back</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
-    <label class="field" id="f-qt-fu"><span>Follow Up On (becomes the account's next follow-up unless one is already sooner; clear it to skip)</span><input name="fu" type="date"></label>
+    <label class="field" id="f-qt-fu"><span>Follow Up On (becomes the account's next follow-up; clear it to skip)</span><input name="fu" type="date"></label>
+    <p class="hint" id="f-qt-has" hidden></p>
     <label class="field"><span>Notes</span><textarea name="note" rows="2" maxlength="500" placeholder="e.g. Competing with Wolseley, decision by month end"></textarea></label>
     <p class="msg err" id="f-qt-err" role="alert"></p>
     <div class="row-btns end">

@@ -9,6 +9,12 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 37, date: '2026-12-26', items: [
+    'Adding a note no longer counts as contacting the account, and it leaves your next follow-up alone',
+    'A new quote never replaces a follow-up the account already has',
+    'Special rates now have a start month. Months before it keep the rate they had, also when you change or remove a rate',
+    'A deleted account leaves Today right away'
+  ] },
   { v: 36, date: '2026-12-26', items: [
     'A sale with no GP entered no longer lowers the GP % on the account\'s page or in the printed report',
     'Dates in the printed report stay on one line, so it takes fewer pages'
@@ -152,6 +158,26 @@ function cleanLog(list) {
   return list.filter((x) => x && isDay(x.d)).slice(-500).map((x) => ({ id: str(x.id, 40) || uid(), d: x.d, note: str(x.note, 500), type: LOG_TYPES.includes(x.type) ? x.type : 'call' }))
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
+// Rates an account had before its current one (v37), so earlier months keep them.
+function cleanRatePast(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((x) => x && isMonth(x.until)).map((x) => ({ rate: numOrNull(x.rate), from: isMonth(x.from) ? x.from : '', until: x.until }))
+    .filter((x) => x.rate != null && x.rate >= 0 && x.rate <= 100 && x.from <= x.until).slice(-60);
+}
+// An account's special rate in one month, or null for the normal plan.
+function rateOn(a, month) {
+  if (a.rate != null && (!a.rateFrom || month >= a.rateFrom) && (!a.rateUntil || month <= a.rateUntil)) return a.rate;
+  const p = a.ratePast.find((x) => (!x.from || month >= x.from) && month <= x.until);
+  return p ? p.rate : null;
+}
+// Saving the account form: a changed or removed rate starts in "from", and months before that keep the old one.
+function keepOldRate(old, rec, from) {
+  if (!old || old.rate === rec.rate) {
+    rec.ratePast = old ? old.ratePast : [];
+    if (rec.rate == null) return;
+  } else rec.ratePast = old.rate == null ? old.ratePast : old.ratePast.concat({ rate: old.rate, from: old.rateFrom, until: old.rateUntil || '9999-12' });
+  rec.ratePast = cleanRatePast(!from ? [] : rec.ratePast.map((x) => (x.until < from ? x : { ...x, until: addMonths(from, -1) })));
+}
 function clean(d) {
   const out = { version: 3, accounts: [], months: [], orders: [], quotes: [], settings: { ...DEF_SETTINGS, tiers: DEF_SETTINGS.tiers.map((t) => ({ ...t })), prodRates: [], planPast: [], catalog: starterCatalog() } };
   if (!d || typeof d !== 'object') return out;
@@ -165,11 +191,13 @@ function clean(d) {
       next: isDay(a.next) ? a.next : '', nextNote: str(a.nextNote, 200), nextType: a.nextType === 'visit' ? 'visit' : 'call',
       visitEvery: (() => { const v = numOrNull(a.visitEvery); return v && v >= 1 && v <= 365 ? Math.round(v) : null; })(),
       rate: (() => { const v = numOrNull(a.rate); return v != null && v >= 0 && v <= 100 ? v : null; })(),
+      rateFrom: isMonth(a.rateFrom) ? a.rateFrom : '', // blank = every month (all rates before v37)
       rateUntil: isMonth(a.rateUntil) ? a.rateUntil : '',
+      ratePast: cleanRatePast(a.ratePast),
       log: cleanLog(a.log), sales: cleanSales(a.sales)
     })).map((a) => {
       // A Last Contacted date that was typed in or imported, not logged. relast() falls back to it.
-      if (!isDay(a.base)) { delete a.base; if (a.last && !a.log.some((l) => l.d === a.last)) a.base = a.last; }
+      if (!isDay(a.base)) { delete a.base; if (a.last && !a.log.some((l) => l.d === a.last && l.type !== 'note')) a.base = a.last; }
       return a;
     }).filter((a) => a.name);
   }
@@ -435,7 +463,7 @@ function specialAdj(m, base, comm) {
   const none = { adj: 0, n: 0 };
   if (!isMonth(m.month) || !base || base <= 0) return none;
   const st = planAt(m.month);
-  const accRate = new Map(db.accounts.filter((a) => a.rate != null && (!a.rateUntil || m.month <= a.rateUntil)).map((a) => [a.id, a.rate]));
+  const accRate = new Map(db.accounts.map((a) => [a.id, rateOn(a, m.month)]).filter((x) => x[1] != null));
   const prod = new Map((st.prodRates || []).map((x) => [x.p.toLowerCase(), x.rate]));
   if (!accRate.size && !prod.size) return none;
   const eff = (comm / base) * 100; // the plan's average rate for this month
@@ -561,7 +589,7 @@ function describePlan(st = db.settings) {
   if (st.bonusFlat) out += ' ' + money(st.bonusFlat) + ' bonus when you hit ' + goalWord + '.';
   if (st.accelRate) out += ' Plus ' + pct(st.accelRate, 2) + ' on ' + basisWord(st) + ' above ' + goalWord + '.';
   if (st.basePay) out += ' Base pay ' + money(st.basePay) + ' a month.';
-  const nA = st !== db.settings ? 0 : db.accounts.filter((a) => a.rate != null && (!a.rateUntil || a.rateUntil >= thisMonth())).length;
+  const nA = st !== db.settings ? 0 : db.accounts.filter((a) => rateOn(a, thisMonth()) != null).length;
   const nP = (st.prodRates || []).length;
   if (nA || nP) out += ' Special rates: ' + [nA ? nA + (nA === 1 ? ' account' : ' accounts') : '', nP ? nP + (nP === 1 ? ' product' : ' products') : ''].filter(Boolean).join(', ') + '.';
   if (st.quotaPer !== 'month' && quotaFor(st) != null) out += ' Quota: ' + money(quotaFor(st)) + ' a ' + (st.quotaPer === 'quarter' ? 'quarter' : 'year') + ', paid in its last month.';
@@ -768,9 +796,10 @@ function card(a, d, end, stale) {
 }
 
 // A logged call was removed or moved off day "gone": Last Contacted goes back to the newest one left (v35).
+// Notes don't count as contact (v37).
 function relast(a, gone) {
-  if (a.last !== gone || a.log.some((l) => l.d === gone)) return;
-  a.last = a.log.reduce((m, l) => (l.d > m ? l.d : m), a.base || '');
+  if (a.last !== gone || a.log.some((l) => l.d === gone && l.type !== 'note')) return;
+  a.last = a.log.reduce((m, l) => (l.type !== 'note' && l.d > m ? l.d : m), a.base || '');
 }
 
 // Tapping Call / Text / Email / Visit logs it right away. After a call or visit, ask how it went.
@@ -911,8 +940,9 @@ function openView(id) {
   } else if (lastVisit(a)) add('Last Visit', dayLabel(lastVisit(a)) + ' · ' + ageText(daysSince(lastVisit(a))));
   if (a.rate != null) {
     const ended = a.rateUntil && a.rateUntil < thisMonth();
-    add('Special Rate', pct(a.rate, 2) + ' of ' + basisWord() + (a.rateUntil ? (ended ? ' · Ended ' : ' · Until end of ') + monthLabel(a.rateUntil) : ''), ended ? null : 'up');
+    add('Special Rate', pct(a.rate, 2) + ' of ' + basisWord() + (a.rateFrom ? ' · From ' + monthLabel(a.rateFrom) : '') + (a.rateUntil ? (ended ? ' · Ended ' : ' · Until end of ') + monthLabel(a.rateUntil) : ''), ended ? null : 'up');
   }
+  if (a.ratePast.length) add('Earlier Rates', a.ratePast.map((x) => pct(x.rate, 2) + (x.from ? ' ' + monthLabel(x.from) + ' to ' : ' until end of ') + monthLabel(x.until)).join(', '));
   add('Main Contact', a.contact);
   add('Phone', a.phone);
   add('Email', a.email);
@@ -1022,10 +1052,9 @@ function openLog(acctId, logId, after, newType) {
   f.elements.d.value = entry ? entry.d : todayStr();
   f.elements.note.value = entry && !AUTO_NOTES.includes(entry.note) ? entry.note : '';
   // A new entry (or one just made) probably handles a follow-up that's due: start it blank.
-  const handled = (!entry || after) && a.next && a.next <= todayStr();
-  f.elements.next.value = handled ? '' : a.next;
-  f.elements.nextType.value = handled ? 'call' : a.nextType;
-  f.elements.nextNote.value = handled ? '' : a.nextNote;
+  // A note doesn't handle anything (v37), so it keeps the follow-up, also when the type is switched in the form.
+  logTarget.due = (!entry || after) && !!a.next && a.next <= todayStr();
+  fillNext(a, type);
   const word = TYPE_WORD[type];
   $('f-log-h').textContent = (after ? 'How Did The ' + word + ' Go?' : entry ? 'Edit ' + word : 'Log A ' + word) + ' · ' + a.name;
   $('f-log-err').textContent = '';
@@ -1033,6 +1062,18 @@ function openLog(acctId, logId, after, newType) {
   if (!dl.open) dl.showModal();
   f.elements.note.focus();
 }
+const nextVals = () => ['next', 'nextType', 'nextNote'].map((n) => $('f-log').elements[n].value).join('\n');
+function fillNext(a, type) {
+  const f = $('f-log'), handled = logTarget.due && type !== 'note';
+  f.elements.next.value = handled ? '' : a.next;
+  f.elements.nextType.value = handled ? 'call' : a.nextType;
+  f.elements.nextNote.value = handled ? '' : a.nextNote;
+  logTarget.filled = nextVals();
+}
+$('f-log').elements.type.addEventListener('change', (e) => {
+  const a = logTarget && db.accounts.find((x) => x.id === logTarget.acct);
+  if (a && nextVals() === logTarget.filled) fillNext(a, e.target.value); // not if you already changed it
+});
 $('f-log').addEventListener('submit', (e) => {
   e.preventDefault();
   const a = logTarget && db.accounts.find((x) => x.id === logTarget.acct);
@@ -1049,7 +1090,7 @@ $('f-log').addEventListener('submit', (e) => {
   else a.log.push({ id: uid(), d, note: note || TOUCH_NOTE[type] || '', type });
   a.log = cleanLog(a.log);
   if (was) relast(a, was);
-  if (!a.last || d > a.last) a.last = d;
+  if (type !== 'note' && (!a.last || d > a.last)) a.last = d;
   const nx = f.elements.next.value;
   a.next = isDay(nx) ? nx : '';
   a.nextType = f.elements.nextType.value === 'visit' ? 'visit' : 'call';
@@ -1069,11 +1110,18 @@ $('v-del').addEventListener('click', async () => {
   db.quotes = db.quotes.filter((q) => q.acct !== openId);
   save();
   $('dlg-view').close();
-  renderAccounts();
+  render();
 });
 
 let editId = null;
-const FORM_FIELDS = ['kind', 'name', 'contact', 'phone', 'email', 'address', 'what', 'buys', 'supplier', 'last', 'next', 'nextType', 'visitEvery', 'nextNote', 'rate', 'rateUntil', 'notes'];
+// Typing a new rate starts it this month, unless you picked a month yourself. Putting the old rate back puts its month back.
+let rateWas = { rate: null, from: '', auto: null };
+$('f-acc').elements.rate.addEventListener('input', () => {
+  const from = $('f-acc').elements.rateFrom;
+  if (from.value !== (rateWas.auto != null ? rateWas.auto : rateWas.from)) return;
+  from.value = rateWas.auto = numOrNull($('f-acc').elements.rate.value) === rateWas.rate ? rateWas.from : thisMonth();
+});
+const FORM_FIELDS = ['kind', 'name', 'contact', 'phone', 'email', 'address', 'what', 'buys', 'supplier', 'last', 'next', 'nextType', 'visitEvery', 'nextNote', 'rate', 'rateFrom', 'rateUntil', 'notes'];
 function openForm(id) {
   const f = $('f-acc');
   const a = id ? db.accounts.find((x) => x.id === id) : null;
@@ -1083,6 +1131,7 @@ function openForm(id) {
   for (const n of FORM_FIELDS) f.elements[n].value = a && a[n] != null ? a[n] : '';
   if (!a) f.elements.nextType.value = 'call';
   f.elements.kind.value = k;
+  rateWas = { rate: numOrNull(f.elements.rate.value), from: f.elements.rateFrom.value, auto: null };
   $('f-acc-err').textContent = '';
   $('dlg-acc').showModal();
   if (!a) f.elements.name.focus();
@@ -1098,6 +1147,9 @@ $('f-acc').addEventListener('submit', async (e) => {
   const rec = clean({ accounts: [v] }).accounts[0];
   if (!rec) { $('f-acc-err').textContent = 'Add the company name.'; f.elements.name.focus(); return; }
   if (!rec.next) rec.nextNote = '';
+  if (rec.rate != null && rec.rateFrom && rec.rateUntil && rec.rateUntil < rec.rateFrom) { $('f-acc-err').textContent = 'Special Rate Until can\'t be before Special Rate From.'; f.elements.rateUntil.focus(); return; }
+  keepOldRate(old, rec, rec.rateFrom || (rec.rate == null ? thisMonth() : ''));
+  if (rec.rate == null) rec.rateFrom = rec.rateUntil = '';
   const dupe = db.accounts.find((x) => x.id !== rec.id && x.name.toLowerCase() === rec.name.toLowerCase());
   if (dupe && !(await ask('You already have "' + dupe.name + '". Save another one with the same name?', { ok: 'Save Anyway' }))) return;
   const i = db.accounts.findIndex((x) => x.id === rec.id);
@@ -4340,8 +4392,10 @@ function openQuote(id, acctId) {
   f.elements.stage.value = q ? q.stage : 'open';
   f.elements.note.value = q ? q.note : '';
   const fu = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return dayStr(d); })();
-  f.elements.fu.value = q ? '' : fu;
-  $('f-qt-fu').hidden = !!q;
+  f.elements.fu.value = q || a.next ? '' : fu;
+  $('f-qt-fu').hidden = !!q || !!a.next;
+  $('f-qt-has').hidden = !!q || !a.next;
+  if (a.next) $('f-qt-has').textContent = 'This account already has a follow-up, so it stays as it is: ' + TYPE_WORD[a.nextType] + ' on ' + dayLabel(a.next) + (a.nextNote ? ', ' + a.nextNote : '') + '.';
   $('f-qt-del').hidden = !q;
   $('f-qt-err').textContent = '';
   const dl = $('dlg-qt');
@@ -4365,10 +4419,10 @@ $('f-qt').addEventListener('submit', async (e) => {
   if (!rec) { err.textContent = 'Check the date.'; return; }
   const i = db.quotes.findIndex((x) => x.id === rec.id);
   if (i >= 0) db.quotes[i] = rec; else db.quotes.push(rec);
-  // A new quote can set the account's next follow-up.
+  // A new quote can set the account's next follow-up, but never replaces one (v37).
   const fu = f.elements.fu.value;
   const a = db.accounts.find((x) => x.id === qtAcct);
-  if (!old && fu && isDay(fu) && a && (!a.next || fu < a.next || a.next < todayStr())) {
+  if (!old && fu && isDay(fu) && a && !a.next) {
     a.next = fu; a.nextType = 'call'; a.nextNote = ('Quote: ' + (rec.what || money(rec.amount))).slice(0, 200);
   }
   if (old && old.why && rec.stage === 'lost') rec.why = old.why;
