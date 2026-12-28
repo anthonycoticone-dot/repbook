@@ -9,6 +9,16 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 40, date: '2026-12-28', items: [
+    'Privacy And Terms link at the bottom of Today, and in the welcome box for new users',
+    'New Terms: commission is an estimate, not your pay record, and backups are up to you',
+    'Talk To Type asks before its first use, because your browser may send the audio to Apple, Google or another speech service',
+    'A way to send questions: RepBook\'s GitHub page'
+  ] },
+  { v: 39, date: '2026-12-28', items: [
+    'New Privacy section in Settings, Your Data: what RepBook keeps, what can leave your device, and how to delete it',
+    'Erase Everything now also removes the small leftovers: your last backup date, monthly check-in, reminder date, chart choices and whether you\'ve seen the tour'
+  ] },
   { v: 38, date: '2026-12-27', items: [
     'Slimmer account cards, so more fit on the screen: the name and 12-month GP on top, then one line with the most urgent thing (a late follow-up, a visit due, a call due, or what is next)',
     'Call, Text and Email no longer show greyed out. If an account has no phone number or email, that button is left out',
@@ -3162,6 +3172,11 @@ $('d-erase').addEventListener('click', async () => {
   if (!t) return;
   rescueDrop();
   startSet(null);
+  // The privacy page says this removes everything, so a new localStorage key has to be added here too.
+  for (const k of [UIKEY, TOURKEY, CHKKEY, NOTEKEY, BAKKEY, BAKSNOOZE, TALKKEY]) { try { localStorage.removeItem(k); } catch (e) { /* storage is off */ } }
+  talkOk = false;
+  ui = { charts: {} };
+  applyCharts();
   db = clean(null);
   save();
   renderSettings();
@@ -3327,7 +3342,7 @@ const SET_GROUPS = [
   ['follow', 'Follow-Ups And Visits', () => { const st = db.settings; return (st.flagContact ? 'Flag after ' + st.staleDays + ' days' : 'Contact flag off') + ' · ' + (st.flagVisits ? 'Visit every ' + st.visitDays + ' days' : 'Visits off'); }],
   ['products', 'Product Types', () => { const c = db.settings.catalog; return plural(c.length, 'group') + ', ' + plural(c.reduce((s, x) => s + x.items.length, 0), 'type'); }],
   ['look', 'Customize And Colour', () => { const st = db.settings; const off = [!st.showContact, !st.showHistory, !st.trackSales].filter(Boolean).length; return (COLORS[st.color] || COLORS.green)[2] + (off ? ' · ' + off + ' hidden' : ' · Everything on'); }],
-  ['data', 'Your Data', () => 'Backup, spreadsheet, print a report'],
+  ['data', 'Your Data And Privacy', () => 'Backup, spreadsheet, print a report, erase'],
   ['words', 'Words Explained', () => 'GP, quota, draw and the rest in plain words'],
   ['about', 'Version And Feedback', () => 'Version ' + APP_VERSION],
   ['tour', 'Take The Tour', () => 'A two-minute walk through the app']
@@ -3353,6 +3368,12 @@ function applyGrp() {
   document.querySelectorAll('#view-settings [data-grp]').forEach((p) => { p.hidden = p.dataset.grp !== setGrp; });
 }
 function openGrp(k) { setGrp = k; applyGrp(); window.scrollTo(0, 0); }
+document.querySelectorAll('[data-privacy]').forEach((b) => b.addEventListener('click', () => {
+  show('settings');
+  openGrp('data');
+  $('privacy').scrollIntoView();
+  $('privacy-h').focus({ preventScroll: true });
+}));
 $('set-back').addEventListener('click', () => { setGrp = null; renderSetMenu(); window.scrollTo(0, 0); });
 
 /* ---------- Product types (v13) ---------- */
@@ -4156,8 +4177,16 @@ function dictListen(d) {
   };
   rec.start();
 }
-function dictStart(ta, btn, msg) {
+const TALKKEY = 'repbook.talk';
+let talkOk = false;
+try { talkOk = localStorage.getItem(TALKKEY) === 'ok'; } catch (e) { /* ask each time */ }
+async function dictStart(ta, btn, msg) {
   if (dict) { const same = dict.ta === ta; dictStop(); if (same) return; }
+  if (!talkOk) {
+    if (!(await ask('Talk To Type uses your browser\'s speech service, which may send your voice to a company like Apple or Google. RepBook doesn\'t keep the audio. Avoid saying private customer details. Use it?', { ok: 'Use Talk To Type', no: 'Not Now' }))) return;
+    talkOk = true;
+    try { localStorage.setItem(TALKKEY, 'ok'); } catch (e) { /* asks again next time */ }
+  }
   delete msg.dataset.err;
   const d = { ta, btn, msg, stopped: false, heard: false };
   dict = d;

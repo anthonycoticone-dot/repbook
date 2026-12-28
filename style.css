@@ -587,3 +587,10 @@ button.st-row { cursor: pointer; }
 .v-bar { position: sticky; bottom: 0; z-index: 2; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 16px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
 .v-bar .btn { min-width: 0; padding: 0 4px; font-size: 14px; white-space: nowrap; }
 .v-bar .btn[hidden], .row-btns .btn[hidden] { display: none; }
+
+/* Privacy (v39) */
+.plain { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.legal { margin: 24px 0 0; text-align: center; }
+.legal .link { min-height: 44px; font-size: 14px; }
+#privacy { scroll-margin-top: 64px; }
+#privacy-h:focus { outline: none; }
