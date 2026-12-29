@@ -1,7 +1,7 @@
 // Offline cache. Network first so testers always get the newest version; the cache is the fallback.
 // Raise CACHE with every release (same N as the ?v=N tags in index.html).
-const CACHE = 'repbook-v40';
-const FILES = ['./', 'index.html', 'style.css?v=40', 'app.js?v=40', 'guard.js?v=40', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'bookofmine-v41';
+const FILES = ['./', 'index.html', 'style.css?v=41', 'app.js?v=41', 'guard.js?v=41', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
-// Tapping a reminder opens RepBook (or brings it to the front) on Today.
+// Tapping a reminder opens Book Of Mine (or brings it to the front) on Today.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || './';

@@ -9,19 +9,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="RepBook">
+<meta name="apple-mobile-web-app-title" content="Book Of Mine">
 <meta name="description" content="Track your accounts and your commission in one place. Built by a sales rep, for sales reps.">
-<title>RepBook · Accounts And Commission</title>
+<title>Book Of Mine · Accounts And Commission</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=40">
-<script src="guard.js?v=40"></script>
-<script src="app.js?v=40" defer></script>
+<link rel="stylesheet" href="style.css?v=41">
+<script src="guard.js?v=41"></script>
+<script src="app.js?v=41" defer></script>
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><b>RepBook</b></div>
+  <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><b>Book Of Mine</b></div>
   <span class="tag" id="ver-tag">Test Version</span>
 </header>
 
@@ -33,7 +33,7 @@
     </div>
     <div id="tod-resc" class="panel tod-bak" role="alert" hidden>
       <h2>Your Saved Data Couldn't Be Read</h2>
-      <p>RepBook couldn't read some or all of the data saved on this device. <span id="tod-resc-t"></span></p>
+      <p>Book Of Mine couldn't read some or all of the data saved on this device. <span id="tod-resc-t"></span></p>
       <div class="row-btns">
         <button type="button" class="btn primary" id="tod-resc-go">Restore A Backup</button>
         <button type="button" class="btn" id="tod-resc-get">Download Copy</button>
@@ -41,12 +41,12 @@
       </div>
     </div>
     <div id="tour-hi" class="panel tour-hi" hidden>
-      <p><b>New To RepBook?</b> A two-minute tour shows you around. Your book stays on this device. What can leave it is in <button type="button" class="link" data-privacy>Privacy And Terms</button>.</p>
+      <p><b>New To Book Of Mine?</b> A two-minute tour shows you around. Your book stays on this device. What can leave it is in <button type="button" class="link" data-privacy>Privacy And Terms</button>.</p>
       <div class="row-btns"><button type="button" class="btn primary" id="tour-hi-go">Take The Tour</button><button type="button" class="btn" id="tour-hi-no">No Thanks</button></div>
     </div>
     <div id="tod-start" class="panel" hidden>
       <div class="panel-h"><h2>Getting Started</h2><span id="st-n" class="st-n"></span></div>
-      <p class="hint">Four quick steps and RepBook is ready to work for you.</p>
+      <p class="hint">Four quick steps and Book Of Mine is ready to work for you.</p>
       <ol id="st-list" class="st-list"></ol>
       <button type="button" class="link st-hide" id="st-hide">Hide This List</button>
     </div>
@@ -205,7 +205,7 @@
 
     <div class="panel" data-grp="plan" hidden>
       <div class="panel-h"><h2>Commission Plan</h2><button type="button" class="link how" data-words>Words Explained</button></div>
-      <p class="hint" id="plan-new">Right now RepBook uses 10% of GP. If that isn't your plan, change it here.</p>
+      <p class="hint" id="plan-new">Right now Book Of Mine uses 10% of GP. If that isn't your plan, change it here.</p>
       <fieldset class="pick" id="plan-kind">
         <legend>How Do You Get Paid?</legend>
         <label><input type="radio" name="plan-kind" value="flat"><span><b>One Flat Rate</b><small>The same % every time, like 10%.</small></span></label>
@@ -325,7 +325,7 @@
       </label>
       <h3 class="sub-h">Reminders</h3>
       <label class="check"><input type="checkbox" id="set-notify"><span>Notify me when follow-ups are due</span></label>
-      <p class="hint">Once a day, when you open RepBook, it lets you know about follow-ups that are due or late. It can't wake a closed phone yet. For an alert at a set time, open an account and tap Add To Calendar on its follow-up. On iPhone, add RepBook to your Home Screen first (Share, then Add To Home Screen).</p>
+      <p class="hint">Once a day, when you open Book Of Mine, it lets you know about follow-ups that are due or late. It can't wake a closed phone yet. For an alert at a set time, open an account and tap Add To Calendar on its follow-up. On iPhone, add Book Of Mine to your Home Screen first (Share, then Add To Home Screen).</p>
       <p id="set-notify-msg" class="msg" role="status"></p>
     </div>
 
@@ -378,13 +378,13 @@
 
     <div class="panel" id="privacy" data-grp="data" hidden>
       <h2 id="privacy-h" tabindex="-1">Privacy</h2>
-      <p class="hint">Updated December 28, 2026.</p>
-      <h3 class="sub-h">What RepBook Keeps</h3>
-      <p>What you type or import: accounts, contacts, notes, call and visit history, sales, quotes, your pay plan and your settings. It's saved in this browser, on this device. The person who makes RepBook can't see it. There are no ads, no cookies and no tracking by RepBook, so a browser's Do Not Track setting changes nothing here.</p>
+      <p class="hint">Updated December 29, 2026.</p>
+      <h3 class="sub-h">What Book Of Mine Keeps</h3>
+      <p>What you type or import: accounts, contacts, notes, call and visit history, sales, quotes, your pay plan and your settings. It's saved in this browser, on this device. The person who makes Book Of Mine can't see it. There are no ads, no cookies and no tracking by Book Of Mine, so a browser's Do Not Track setting changes nothing here.</p>
       <h3 class="sub-h">What Can Leave Your Device</h3>
       <ul class="plain">
         <li><b>Opening the app:</b> it loads from GitHub, which may log your IP address like most web hosts do. Your book isn't part of that.</li>
-        <li><b>Talk To Type:</b> your browser turns your voice into text, and may send the audio to its own speech service, such as Apple or Google. RepBook doesn't keep the audio. It asks you before the first use.</li>
+        <li><b>Talk To Type:</b> your browser turns your voice into text, and may send the audio to its own speech service, such as Apple or Google. Book Of Mine doesn't keep the audio. It asks you before the first use.</li>
         <li><b>Maps:</b> tapping an address sends it to Google Maps or Apple Maps.</li>
         <li><b>Call, Text, Email and Add To Calendar:</b> these hand the details to your phone's own apps.</li>
         <li><b>Backups, spreadsheets and printed reports:</b> these are files with your customers' details in them. You choose where they go, so keep them somewhere safe.</li>
@@ -394,19 +394,19 @@
       <h3 class="sub-h">Your Customers' Details</h3>
       <p>Check your company's rules before you put customer information in here. Only keep what you need, and lock your phone.</p>
       <h3 class="sub-h">Cost</h3>
-      <p>RepBook is free while it's being tested. There's no trial, no subscription and nothing to cancel.</p>
+      <p>Book Of Mine is free while it's being tested. There's no trial, no subscription and nothing to cancel.</p>
       <h3 class="sub-h">Questions</h3>
-      <p>Ask the rep who gave you RepBook, or <a class="link" href="https://github.com/anthonycoticone-dot/repbook/issues" target="_blank" rel="noopener noreferrer">write on RepBook's GitHub page</a>. That page is public and needs a GitHub account, so never put customer details there. If any of this changes, this page and the version list will say so.</p>
+      <p>Ask the rep who gave you Book Of Mine, or <a class="link" href="https://github.com/anthonycoticone-dot/repbook/issues" target="_blank" rel="noopener noreferrer">write on Book Of Mine's GitHub page</a>. That page is public and needs a GitHub account, so never put customer details there. If any of this changes, this page and the version list will say so.</p>
     </div>
 
     <div class="panel" data-grp="data" hidden>
       <h2>Terms</h2>
       <ul class="plain">
-        <li><b>Commission is an estimate.</b> RepBook works it out from what you type in. Your employer's pay records and your agreement decide what you're owed. This isn't legal, tax or accounting advice.</li>
+        <li><b>Commission is an estimate.</b> Book Of Mine works it out from what you type in. Your employer's pay records and your agreement decide what you're owed. This isn't legal, tax or accounting advice.</li>
         <li><b>It's a test version.</b> It can have mistakes, so check important numbers yourself. As far as the law allows, it comes as is, with no warranty. Rights the law gives you still apply.</li>
         <li><b>Backups are up to you.</b> There's no copy anywhere else, so a lost phone or cleared browser means a lost book.</li>
         <li><b>Use it lawfully.</b> Only add customer information you're allowed to have, and follow your employer's rules.</li>
-        <li><b>Not connected to your employer.</b> RepBook is a personal project. Names like Salesforce, HubSpot, Excel, Google and Apple belong to their owners, who haven't endorsed it.</li>
+        <li><b>Not connected to your employer.</b> Book Of Mine is a personal project. Names like Salesforce, HubSpot, Excel, Google and Apple belong to their owners, who haven't endorsed it.</li>
       </ul>
     </div>
 
@@ -616,7 +616,7 @@
     </div>
     <label class="check"><input type="checkbox" name="skip" checked><span>Skip companies I already have</span></label>
     <h3 class="sub-h">Which Column Is Which</h3>
-    <p class="hint">RepBook guessed these from your column names. Change any that are wrong.</p>
+    <p class="hint">Book Of Mine guessed these from your column names. Change any that are wrong.</p>
     <div id="imp-map" class="imp-map"></div>
     <h3 class="sub-h">What Will Be Added</h3>
     <p id="imp-sum" class="imp-sum" role="status"></p>
@@ -734,7 +734,7 @@
 <!-- Feedback: a note for now, until sending is built -->
 <dialog id="dlg-fb" class="sheet" aria-labelledby="fb-h">
   <div class="sheet-h"><h2 id="fb-h">Sending Is Coming Later</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-  <p>You can't send feedback from the app yet. For now, tell the rep who gave you RepBook:</p>
+  <p>You can't send feedback from the app yet. For now, tell the rep who gave you Book Of Mine:</p>
   <ul>
     <li>What's missing?</li>
     <li>What's annoying?</li>

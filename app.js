@@ -1,7 +1,9 @@
 'use strict';
-// RepBook test version. Plain JS, data kept in this browser only (localStorage).
+// Book Of Mine test version. Plain JS, data kept in this browser only (localStorage).
 // All outside text is set with textContent, never innerHTML.
 
+// The app was called RepBook until v41. Every saved-data key keeps its old 'repbook' name on purpose:
+// renaming one would make testers' saved books look empty.
 const KEY = 'repbook.v1';
 const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false, planPast: [] };
 // The settings that make up the commission plan. db.settings holds the plan in force now; settings.planPast holds earlier ones,
@@ -9,6 +11,11 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 41, date: '2026-12-29', items: [
+    'RepBook is now called Book Of Mine. Same app, same data: nothing you saved has moved or changed',
+    'If the app is on your Home Screen, the icon may still say RepBook. That\'s only the label. Save a backup before you ever remove the icon, because removing it can delete your book',
+    'Backups you saved from RepBook still restore here'
+  ] },
   { v: 40, date: '2026-12-28', items: [
     'Privacy And Terms link at the bottom of Today, and in the welcome box for new users',
     'New Terms: commission is an estimate, not your pay record, and backups are up to you',
@@ -315,7 +322,7 @@ function isBook(d) {
   return obj(d) && (d.settings == null || obj(d.settings)) && (Array.isArray(d.accounts) || Array.isArray(d.months))
     && ['accounts', 'months', 'orders', 'quotes'].every((k) => d[k] == null || (Array.isArray(d[k]) && d[k].every(obj)));
 }
-// Every backup RepBook has ever written has these, so a file without them is something else (v35).
+// Every backup Book Of Mine has ever written has these, so a file without them is something else (v35).
 const isBackup = (d) => isBook(d) && numOrNull(d.version) != null && !!d.settings && Array.isArray(d.settings.tiers) && Array.isArray(d.accounts) && Array.isArray(d.months);
 let loadBad = false;
 function load() {
@@ -336,7 +343,7 @@ function save() {
   saveRev++;
   if (heldRaw != null && rescue(heldRaw)) heldRaw = null; // room has been freed since
   if (heldRaw != null) {
-    ask('Not saved. RepBook couldn\'t read your earlier data and there\'s no room on this device to keep a copy of it. Download it first, then RepBook can save again.', { ok: 'Download Copy', no: 'Not Now' }).then((y) => { if (y) rescueDownload(); });
+    ask('Not saved. Book Of Mine couldn\'t read your earlier data and there\'s no room on this device to keep a copy of it. Download it first, then Book Of Mine can save again.', { ok: 'Download Copy', no: 'Not Now' }).then((y) => { if (y) rescueDownload(); });
     return;
   }
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -1291,7 +1298,7 @@ function renderCommission() {
   const zeros = drawZeros();
   $('draw-line').hidden = !db.settings.draw && owed <= 0.005;
   $('draw-line').replaceChildren();
-  if (!db.settings.draw && owed > 0.005) $('draw-line').append(document.createTextNode('Draw you still owe from an earlier plan: '), el('b', null, money(owed, true)), document.createTextNode('. Your plan has no draw now, so RepBook doesn\'t take it off your commission.'));
+  if (!db.settings.draw && owed > 0.005) $('draw-line').append(document.createTextNode('Draw you still owe from an earlier plan: '), el('b', null, money(owed, true)), document.createTextNode('. Your plan has no draw now, so Book Of Mine doesn\'t take it off your commission.'));
   if (db.settings.draw) {
     if (db.settings.drawType === 'non') $('draw-line').textContent = 'Draw: ' + money(db.settings.draw) + ' a month guaranteed. Short months are topped up and never paid back.' + (owed > 0.005 ? ' You still owe ' + money(owed, true) + ' from an earlier draw.' : '');
     else if (owed > 0.005) { $('draw-line').append(document.createTextNode('Draw you still owe: ')); $('draw-line').append(el('b', null, money(owed, true))); $('draw-line').append(document.createTextNode('. It comes off commission above your ' + money(db.settings.draw) + ' draw.' + (zeros.size ? ' ' + plural(zeros.size, 'finished month') + ' with no sales ' + (zeros.size === 1 ? 'counts' : 'count') + ' as $0 earned, so the full draw was added.' : ''))); }
@@ -2187,7 +2194,7 @@ function buildReport(by, val) {
   const inP = (ym) => months.includes(ym);
   const box = $('print-area');
   box.replaceChildren();
-  box.append(el('h1', null, 'RepBook Report · ' + title));
+  box.append(el('h1', null, 'Book Of Mine Report · ' + title));
   box.append(el('p', 'pr-sub', 'Printed ' + dayLabel(todayStr()) + ' · ' + planLines(months)));
 
   box.append(el('h2', null, 'Commission'));
@@ -2251,7 +2258,7 @@ function buildReport(by, val) {
     box.append(el('p', null, LOG_TYPES.filter((t) => count[t]).map((t) => count[t] + ' ' + TYPE_WORD[t].toLowerCase() + (count[t] === 1 ? '' : 's')).join(' · ')));
     box.append(rTable(['Date', 'Type', 'Account', 'Note'], logs.map(({ a, l }) => ({ cells: [dayLabel(l.d, true), TYPE_WORD[l.type], a.name, l.note] })), []));
   } else box.append(el('p', null, 'Nothing logged for this period.'));
-  return 'RepBook ' + title;
+  return 'Book Of Mine ' + title;
 }
 $('pr-go').addEventListener('click', () => {
   const v = $('pr-which').value;
@@ -2742,7 +2749,7 @@ $('d-export').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(db)], { type: 'application/json' });
   const a = el('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'repbook-backup-' + todayStr() + '.json';
+  a.download = 'book-of-mine-backup-' + todayStr() + '.json';
   document.body.append(a);
   a.click();
   a.remove();
@@ -2866,7 +2873,7 @@ $('d-xlsx').addEventListener('click', () => {
   const blob = buildWorkbook();
   const a = el('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'repbook-' + todayStr() + '.xlsx';
+  a.download = 'book-of-mine-' + todayStr() + '.xlsx';
   document.body.append(a);
   a.click();
   a.remove();
@@ -2877,11 +2884,11 @@ $('d-import').addEventListener('change', (e) => {
   const file = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  if (file.size > 40 * 1024 * 1024) { dMsg('That file is too big to be a RepBook backup.', true); return; }
+  if (file.size > 40 * 1024 * 1024) { dMsg('That file is too big to be a Book Of Mine backup.', true); return; }
   file.text().then(async (txt) => {
     let data;
-    try { data = JSON.parse(txt); } catch (err) { dMsg('That file isn\'t a RepBook backup.', true); return; }
-    if (!isBackup(data)) { dMsg('That file isn\'t a RepBook backup, so nothing was changed.', true); return; }
+    try { data = JSON.parse(txt); } catch (err) { dMsg('That file isn\'t a Book Of Mine backup.', true); return; }
+    if (!isBackup(data)) { dMsg('That file isn\'t a Book Of Mine backup, so nothing was changed.', true); return; }
     const next = clean(data);
     const held = heldRaw;
     if (!(await ask('Replace what\'s here with ' + next.accounts.length + ' accounts and ' + next.months.length + ' months from the backup?', { ok: 'Restore', danger: true })) || !(await letGo())) return;
@@ -2893,7 +2900,7 @@ $('d-import').addEventListener('change', (e) => {
     save();
     renderSettings();
     dMsg('Backup restored.' + rescueKept());
-  }).catch(() => dMsg('RepBook couldn\'t read that file.', true));
+  }).catch(() => dMsg('Book Of Mine couldn\'t read that file.', true));
 });
 // ---- Import accounts from a spreadsheet (v19) ----
 // CSV / TSV parser: quotes, commas or newlines inside quotes, BOM, ; or tab separators.
@@ -3121,7 +3128,7 @@ $('d-imp').addEventListener('change', async (e) => {
     if (nm.endsWith('.xlsx') || nm.endsWith('.xlsm')) impOpen(await readXLSX(await file.arrayBuffer()), file.name);
     else impOpen(parseCSV(await csvText(file)), file.name);
   } catch (err) {
-    dMsg('RepBook couldn\'t read that file. Save it as .csv or .xlsx and try again.', true);
+    dMsg('Book Of Mine couldn\'t read that file. Save it as .csv or .xlsx and try again.', true);
   }
 });
 $('f-imp').addEventListener('change', impPreview);
@@ -3130,7 +3137,7 @@ $('f-imp').addEventListener('submit', (e) => {
   if (!imp || $('imp-go').getAttribute('aria-disabled') === 'true') return;
   const r = impBuild();
   const room = 5000 - db.accounts.length;
-  if (r.add.length > room) { $('imp-err').textContent = 'RepBook holds up to 5,000 accounts. You have room for ' + Math.max(0, room) + ' more.'; return; }
+  if (r.add.length > room) { $('imp-err').textContent = 'Book Of Mine holds up to 5,000 accounts. You have room for ' + Math.max(0, room) + ' more.'; return; }
   const recs = clean({ accounts: r.add.map((a) => ({ ...a, id: uid(), log: [], sales: [] })) }).accounts;
   db.accounts.push(...recs);
   save();
@@ -3168,7 +3175,7 @@ $('d-clear').addEventListener('click', async () => {
   dMsg('Accounts, prospects, sales and months cleared. Your settings are kept.' + rescueKept());
 });
 $('d-erase').addEventListener('click', async () => {
-  const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device.' + (heldRaw != null || rescued().length ? ' The saved data RepBook couldn\'t read goes too, so download it from Today first if you want it.' : ''), { word: 'ERASE', ok: 'Erase Everything', danger: true });
+  const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device.' + (heldRaw != null || rescued().length ? ' The saved data Book Of Mine couldn\'t read goes too, so download it from Today first if you want it.' : ''), { word: 'ERASE', ok: 'Erase Everything', danger: true });
   if (!t) return;
   rescueDrop();
   startSet(null);
@@ -3789,7 +3796,7 @@ const WORDS = [
   ['GP % (Margin)', 'GP divided by sales. $250 GP on a $1,000 sale is 25%.'],
   ['Commission', 'What your plan pays you on your sales or your GP.'],
   ['Rate Step', 'A point where your rate changes, like 10% normally and 12% once the month reaches 25% GP.'],
-  ['Expected', 'What your plan says you should be paid for a month. RepBook works it out for you.'],
+  ['Expected', 'What your plan says you should be paid for a month. Book Of Mine works it out for you.'],
   ['Paid', 'What actually showed up on your cheque. You type this in.'],
   ['Diff', 'Paid minus expected. If it\'s below zero, you may have been short paid, so ask about it.'],
   ['Target', 'Your goal for one month. It fills the progress bars, and it can trigger a bonus if your plan has one.'],
@@ -3812,7 +3819,7 @@ function openWords() {
 document.querySelectorAll('[data-words]').forEach((b) => b.addEventListener('click', openWords));
 
 /* ---------- Getting started checklist ---------- */
-// { plan, backup, off } on this device only. Missing means RepBook has never shown the list here.
+// { plan, backup, off } on this device only. Missing means Book Of Mine has never shown the list here.
 const STARTKEY = 'repbook.start';
 function startGet() { try { const s = JSON.parse(localStorage.getItem(STARTKEY)); return s && typeof s === 'object' ? s : null; } catch (e) { return null; } }
 function startSet(x) { try { if (x) localStorage.setItem(STARTKEY, JSON.stringify({ ...startGet(), ...x })); else localStorage.removeItem(STARTKEY); } catch (e) { /* storage is off */ } }
@@ -3826,13 +3833,13 @@ function renderStart() {
   if (s.off) return;
   const track = db.settings.trackSales;
   const steps = [
-    ['Set Your Commission Plan', 'So RepBook knows what you should be paid', !!s.plan || !samePlan(db.settings, { ...DEF_SETTINGS, prodRates: [] }), () => { show('settings'); openGrp('plan'); }],
+    ['Set Your Commission Plan', 'So Book Of Mine knows what you should be paid', !!s.plan || !samePlan(db.settings, { ...DEF_SETTINGS, prodRates: [] }), () => { show('settings'); openGrp('plan'); }],
     ['Add Your First Account', 'A customer you already sell to', db.accounts.length > 0, () => openForm(null)],
     [track ? 'Log A Sale' : 'Add A Month Of Sales', 'Your commission shows up right away', sold, () => (track ? openOrder(null) : openMonth(null))],
     ['Save A Backup', 'Everything lives on this device only', !!s.backup, () => (db.accounts.length ? $('d-export').click() : toast('Add an account first, so there\'s something to back up.'))]
   ];
   const done = steps.filter((x) => x[2]).length;
-  if (done === steps.length) { startSet({ off: true }); toast('You\'re all set. RepBook is ready to go.'); return; }
+  if (done === steps.length) { startSet({ off: true }); toast('You\'re all set. Book Of Mine is ready to go.'); return; }
   box.hidden = false;
   $('st-n').textContent = done + ' of ' + steps.length + ' done';
   $('st-list').replaceChildren(...steps.map(([t, sub, ok, go]) => {
@@ -3909,7 +3916,7 @@ const TOURKEY = 'repbook.tour';
 const tourSeen = () => { try { return !!localStorage.getItem(TOURKEY); } catch (e) { return true; } };
 const tourMark = () => { try { localStorage.setItem(TOURKEY, 'done'); } catch (e) { /* private mode: offer again next time */ } };
 const TOUR = [
-  { view: 'today', t: 'Welcome To RepBook', p: 'Your accounts and your commission in one place. This takes about two minutes. Tap Next, or Skip Tour any time.' },
+  { view: 'today', t: 'Welcome To Book Of Mine', p: 'Your accounts and your commission in one place. This takes about two minutes. Tap Next, or Skip Tour any time.' },
   { view: 'today', sel: '#tod-month', t: 'Today: This Month So Far', p: 'How the month is going against your target, your pace, and what you logged today. The app opens here.' },
   { view: 'today', sel: '#tod-fol > li', t: 'Follow-Ups And Visits Due', p: 'Who to call back and who is due a visit, most overdue first. Tap one to open the account.' },
   { view: 'today', sel: '#fab', t: 'One Button Logs Anything', p: 'Tap + for a new sale, quote, account, call, visit or note. It asks which account, with the due ones first.' },
@@ -3923,14 +3930,14 @@ const TOUR = [
   { view: 'commission', sel: '#target-box', t: 'Target And Quota', p: 'How close you are to your target, or to your quarterly or yearly quota if your plan has one.' },
   { view: 'commission', sel: '#view-commission .chart-tg', t: 'Charts', p: 'Tap the chart icon on a table to show or hide its chart.' },
   { view: 'settings', sel: '#set-menu', t: 'Settings: Tap A Row To Open It', p: 'Each row opens one part of Settings. Words Explained covers any term you don\'t know. Next, a look inside the main ones.' },
-  { view: 'settings', grp: 'plan', sel: '#tiers', t: 'Commission Plan: Your Rates', p: 'Set what you are paid on, GP or sales, and your rates, like 10% up to a 25% margin and 12% above it. If you change your plan later, RepBook asks for a start month, so earlier months keep the old plan.' },
+  { view: 'settings', grp: 'plan', sel: '#tiers', t: 'Commission Plan: Your Rates', p: 'Set what you are paid on, GP or sales, and your rates, like 10% up to a 25% margin and 12% above it. If you change your plan later, Book Of Mine asks for a start month, so earlier months keep the old plan.' },
   { view: 'settings', grp: 'plan', sel: '#plan-extras', t: 'Quota, Bonus And Draw', p: 'These are optional: a quota, a bonus for hitting it, base pay, a draw, and special rates for some products. Skip anything your plan doesn\'t have.' },
   { view: 'settings', grp: 'target', sel: '#set-target', up: '.field', t: 'Your Monthly Target', p: 'This drives the progress bars on Today and Commission. You also set when your year starts and CAD or USD here.' },
   { view: 'settings', grp: 'follow', sel: '#set-flag-c', up: 'label', t: 'Follow-Ups, Visits And Reminders', p: 'Choose how long before an account is flagged for no contact, how often each one needs a visit, and turn on reminders.' },
   { view: 'settings', grp: 'products', sel: '#cat-list', t: 'Product Types', p: 'The list you pick from when you log a sale. Change it to match what you sell.' },
   { view: 'settings', grp: 'look', sel: '#set-colors', t: 'Customize And Colour', p: 'Pick the main colour, and hide what you don\'t use, like the Sales tab.' },
   { view: 'settings', grp: 'data', sel: '#d-export', up: '.row-btns', t: 'Your Data: Back It Up', p: 'Everything lives on this device only, so save a backup now and then. You can also import accounts from a spreadsheet, export to Excel or print a report here.' },
-  { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. Something missing or annoying? Tell the rep who gave you RepBook. What to tell them is at the top of Version And Feedback. You can take this tour again from Settings any time.' }
+  { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. Something missing or annoying? Tell the rep who gave you Book Of Mine. What to tell them is at the top of Version And Feedback. You can take this tour again from Settings any time.' }
 ];
 let tourI = -1, tourEls = null, tourTarget = null, tourPrev = null;
 let tourY = 0, tourTouch = null, tourUndo = []; // where the page is held, where a touch started, what to put back at the end
@@ -4183,7 +4190,7 @@ try { talkOk = localStorage.getItem(TALKKEY) === 'ok'; } catch (e) { /* ask each
 async function dictStart(ta, btn, msg) {
   if (dict) { const same = dict.ta === ta; dictStop(); if (same) return; }
   if (!talkOk) {
-    if (!(await ask('Talk To Type uses your browser\'s speech service, which may send your voice to a company like Apple or Google. RepBook doesn\'t keep the audio. Avoid saying private customer details. Use it?', { ok: 'Use Talk To Type', no: 'Not Now' }))) return;
+    if (!(await ask('Talk To Type uses your browser\'s speech service, which may send your voice to a company like Apple or Google. Book Of Mine doesn\'t keep the audio. Avoid saying private customer details. Use it?', { ok: 'Use Talk To Type', no: 'Not Now' }))) return;
     talkOk = true;
     try { localStorage.setItem(TALKKEY, 'ok'); } catch (e) { /* asks again next time */ }
   }
@@ -4238,7 +4245,7 @@ function renderCheckin() {
   const typed = db.months.find((m) => m.month === pm);
   const row = monthRow(pm);
   box.replaceChildren();
-  // Nothing logged or entered for last month (like your first month on RepBook): no wrap-up (v31).
+  // Nothing logged or entered for last month (like your first month on Book Of Mine): no wrap-up (v31).
   if (seen === ym || !row || !(db.accounts.length || db.months.length) || tourEls) { box.hidden = true; return; }
   box.hidden = false;
   const pn = MONTHS[Number(pm.slice(5)) - 1], cn = MONTHS[Number(ym.slice(5)) - 1];
@@ -4275,7 +4282,7 @@ function renderCheckin() {
 }
 
 // ---- Follow-up reminders (v20) ----
-// No server, so RepBook can't wake a closed phone. It notifies when opened (once a day), and Add To Calendar covers set-time alarms.
+// No server, so Book Of Mine can't wake a closed phone. It notifies when opened (once a day), and Add To Calendar covers set-time alarms.
 const NOTEKEY = 'repbook.notified';
 const canNotify = () => 'Notification' in window;
 async function showNote(title, body) {
@@ -4306,19 +4313,19 @@ $('set-notify').addEventListener('change', async (e) => {
   if (!box.checked) { db.settings.notify = false; save(); notifyMsg('Reminders are off.'); return; }
   if (!canNotify()) {
     box.checked = false;
-    notifyMsg('This browser can\u2019t show notifications. On iPhone, add RepBook to your Home Screen first (Share, then Add To Home Screen) and turn this on from there.', true);
+    notifyMsg('This browser can\u2019t show notifications. On iPhone, add Book Of Mine to your Home Screen first (Share, then Add To Home Screen) and turn this on from there.', true);
     return;
   }
   let p = Notification.permission;
   if (p === 'default') { try { p = await Notification.requestPermission(); } catch (err) { p = 'denied'; } }
   if (p !== 'granted') {
     box.checked = false;
-    notifyMsg('Notifications are blocked for RepBook. Allow them in your phone or browser settings, then try again.', true);
+    notifyMsg('Notifications are blocked for Book Of Mine. Allow them in your phone or browser settings, then try again.', true);
     return;
   }
   db.settings.notify = true;
   save();
-  const sent = await showNote('Reminders are on', 'RepBook will let you know when follow-ups are due.');
+  const sent = await showNote('Reminders are on', 'Book Of Mine will let you know when follow-ups are due.');
   notifyMsg(sent ? 'Reminders are on. You should see a test notification now.' : 'Reminders are on.');
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notifyDue(); });
@@ -4333,7 +4340,7 @@ function icsFor(a) {
   const what = (TYPE_WORD[a.nextType] || 'Follow up') + ': ' + a.name;
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const desc = [a.nextNote, a.contact, a.phone, a.email].filter(Boolean).join('\n');
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//RepBook//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Book Of Mine//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
     'UID:' + uid() + '@repbook', 'DTSTAMP:' + stamp, 'DTSTART:' + d + 'T090000', 'DTEND:' + d + 'T091500', 'SUMMARY:' + esc(what)];
   if (desc) lines.push('DESCRIPTION:' + esc(desc));
   if (a.address) lines.push('LOCATION:' + esc(a.address));
@@ -4535,7 +4542,7 @@ function renderBackupNudge() {
   try { last = localStorage.getItem(BAKKEY) || ''; snooze = localStorage.getItem(BAKSNOOZE) || ''; } catch (e) { /* none */ }
   const t = todayStr();
   const age = last ? daysSince(last) : Infinity;
-  // Never backed up: wait until you've used RepBook for a week, so day one isn't a pile of reminders (v31).
+  // Never backed up: wait until you've used Book Of Mine for a week, so day one isn't a pile of reminders (v31).
   let first = t;
   for (const a of db.accounts) { if (a.added && a.added < first) first = a.added; for (const l of a.log) if (l.d < first) first = l.d; }
   for (const o of db.orders) if (o.d < first) first = o.d;
@@ -4556,11 +4563,11 @@ function renderRescue() {
   const has = rescued().length > 0;
   $('tod-resc').hidden = !has && heldRaw == null;
   $('tod-resc-t').textContent = heldRaw != null
-    ? 'There\'s no room on this device to keep a copy of it, so RepBook won\'t save anything new yet. Tap Download Copy first, then restore your last backup if you have one.'
+    ? 'There\'s no room on this device to keep a copy of it, so Book Of Mine won\'t save anything new yet. Tap Download Copy first, then restore your last backup if you have one.'
     : 'A copy of it was kept on this device. If you have a backup, restore it. You can also download the copy: someone technical may be able to get your accounts out of it.';
   $('tod-resc-del').hidden = heldRaw != null;
 }
-const rescueKept = () => (rescued().length ? ' The copy of the data RepBook couldn\'t read is still on this device. You can delete it on Today.' : '');
+const rescueKept = () => (rescued().length ? ' The copy of the data Book Of Mine couldn\'t read is still on this device. You can delete it on Today.' : '');
 function rescueDrop() {
   heldRaw = null;
   try { RESCUE_KEYS.forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage is off */ }
@@ -4568,7 +4575,7 @@ function rescueDrop() {
 // Before replacing unreadable data that has no copy: ask. True means go ahead.
 async function letGo() {
   if (heldRaw == null) return true;
-  if (!(await ask('RepBook couldn\'t read your earlier data and there\'s no copy of it on this device. Going ahead replaces it for good. Check the download is in your files first.', { ok: 'Replace It', danger: true }))) return false;
+  if (!(await ask('Book Of Mine couldn\'t read your earlier data and there\'s no copy of it on this device. Going ahead replaces it for good. Check the download is in your files first.', { ok: 'Replace It', danger: true }))) return false;
   heldRaw = null;
   return true;
 }
@@ -4578,7 +4585,7 @@ async function rescueDownload() {
   if (!texts.length) { renderRescue(); return; }
   const a = el('a');
   a.href = URL.createObjectURL(new Blob([texts.join('\n\n----- Next Copy -----\n\n')], { type: 'text/plain' }));
-  a.download = 'repbook-rescued-' + todayStr() + '.txt';
+  a.download = 'book-of-mine-rescued-' + todayStr() + '.txt';
   document.body.append(a);
   a.click();
   a.remove();
@@ -4589,7 +4596,7 @@ async function rescueDownload() {
 $('tod-resc-get').addEventListener('click', rescueDownload);
 $('tod-resc-go').addEventListener('click', () => { show('settings'); openGrp('data'); });
 $('tod-resc-del').addEventListener('click', async () => {
-  if (!(await ask('Delete the copy of the data RepBook couldn\'t read? This can\'t be undone. What\'s in RepBook now stays.', { ok: 'Delete Copy', danger: true }))) return;
+  if (!(await ask('Delete the copy of the data Book Of Mine couldn\'t read? This can\'t be undone. What\'s in Book Of Mine now stays.', { ok: 'Delete Copy', danger: true }))) return;
   rescueDrop();
   save(); // replaces the unreadable text too, if nothing has been saved since
   render();
@@ -4610,7 +4617,7 @@ document.addEventListener('focusin', (e) => {
   if (!t.matches || !t.matches('dialog input, dialog textarea, dialog select')) return;
   setTimeout(() => { if (document.activeElement === t) t.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 350);
 });
-// Ask the browser to keep RepBook's data even when the phone is low on space.
+// Ask the browser to keep Book Of Mine's data even when the phone is low on space.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => { if (!p) navigator.storage.persist(); }).catch(() => {});
 
 let drawnDay = '';

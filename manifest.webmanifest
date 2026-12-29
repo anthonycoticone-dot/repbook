@@ -1,6 +1,6 @@
 {
-  "name": "RepBook",
-  "short_name": "RepBook",
+  "name": "Book Of Mine",
+  "short_name": "Book Of Mine",
   "description": "Your accounts and your commission in one place.",
   "start_url": "./#accounts",
   "scope": "./",
