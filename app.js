@@ -11,6 +11,14 @@ const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpP
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 43, date: '2027-01-01', items: [
+    'More than one contact per account: open an account and tap Add Contact. Each one has their own Call, Text and Email buttons, and the history says who you called',
+    'Every contact can have a job, like Owner, Purchasing or Site Super. Pick one from the list, or choose Other and type it',
+    'Make Main Contact swaps who the big Call button on the account reaches',
+    'Search finds an account by any of its contacts or their jobs',
+    'Spreadsheet import reads a Job Title column, and extra people at the same company now come in as contacts instead of notes. The export has a Contacts tab',
+    'Send Feedback now works: Settings, Version And Feedback opens a one-minute poll. No sign-in, and your name is optional'
+  ] },
   { v: 42, date: '2027-01-01', items: [
     'Daily copies: Book Of Mine now copies your book by itself the first time you open it each day, and keeps the last 7. If you delete or change something by mistake, go back to an earlier day in Settings, Your Data',
     'Save Backup opens the share menu on phones that allow it, so you can send the file to iCloud Drive, Google Drive or your email. On other devices it still downloads',
@@ -206,6 +214,16 @@ function keepOldRate(old, rec, from) {
   } else rec.ratePast = old.rate == null ? old.ratePast : old.ratePast.concat({ rate: old.rate, from: old.rateFrom, until: old.rateUntil || '9999-12' });
   rec.ratePast = cleanRatePast(!from ? [] : rec.ratePast.map((x) => (x.until < from ? x : { ...x, until: addMonths(from, -1) })));
 }
+// Contacts besides the main one (v43). The main contact stays in contact/role/phone/email, so older books need no change.
+const MAX_PEOPLE = 30;
+const JOBS = ['Owner', 'Purchasing', 'Project Manager', 'Estimator', 'Site Super', 'Foreman', 'Technician', 'Maintenance', 'Operations', 'Office / Accounting'];
+function cleanPeople(list) {
+  return (Array.isArray(list) ? list : []).filter((p) => p && typeof p === 'object').map((p) => ({
+    id: str(p.id, 40) || uid(), name: str(p.name, 120), role: str(p.role, 60), phone: str(p.phone, 40), email: str(p.email, 120)
+  })).filter((p) => p.name || p.phone || p.email).slice(0, MAX_PEOPLE);
+}
+const whoText = (name, role) => [name, role].filter(Boolean).join(' \u00b7 ');
+const peopleText = (a) => [a.contact, a.role, ...a.people.flatMap((p) => [p.name, p.role])].join(' ');
 function clean(d) {
   const out = { version: 3, accounts: [], months: [], orders: [], quotes: [], settings: { ...DEF_SETTINGS, tiers: DEF_SETTINGS.tiers.map((t) => ({ ...t })), prodRates: [], planPast: [], catalog: starterCatalog() } };
   if (!d || typeof d !== 'object') return out;
@@ -213,7 +231,7 @@ function clean(d) {
     out.accounts = d.accounts.slice(0, 5000).filter((a) => a && typeof a === 'object').map((a) => ({
       id: str(a.id, 40) || uid(),
       kind: a.kind === 'Prospect' ? 'Prospect' : 'Account',
-      name: str(a.name, 120), contact: str(a.contact, 120), phone: str(a.phone, 40), email: str(a.email, 120),
+      name: str(a.name, 120), contact: str(a.contact, 120), role: str(a.role, 60), phone: str(a.phone, 40), email: str(a.email, 120), people: cleanPeople(a.people),
       what: str(a.what), buys: str(a.buys), supplier: str(a.supplier, 120), address: str(a.address, 200), notes: str(a.notes, 2000),
       last: isDay(a.last) ? a.last : '', base: a.base, added: isDay(a.added) ? a.added : '',
       next: isDay(a.next) ? a.next : '', nextNote: str(a.nextNote, 200), nextType: a.nextType === 'visit' ? 'visit' : 'call',
@@ -845,10 +863,10 @@ function relast(a, gone) {
 
 // Tapping Call / Text / Email / Visit logs it right away. After a call or visit, ask how it went.
 let pending = null;
-function touch(id, type) {
+function touch(id, type, who) {
   const a = db.accounts.find((x) => x.id === id);
   if (!a) return;
-  const entry = { id: uid(), d: todayStr(), note: TOUCH_NOTE[type], type };
+  const entry = { id: uid(), d: todayStr(), note: TOUCH_NOTE[type] + (who ? ' ' + who : ''), type };
   a.log = cleanLog(a.log.concat(entry));
   if (!a.last || entry.d > a.last) a.last = entry.d;
   save();
@@ -893,7 +911,7 @@ function renderAccounts() {
     // Search also looks at what each account has bought on the Sales tab (v31).
     const sold = new Map();
     for (const o of db.orders) if (o.product) sold.set(o.acct, (sold.get(o.acct) || '') + ' ' + o.product + ' ' + (o.cat || ''));
-    rows = rows.filter((a) => [a.name, a.contact, a.address, a.what, a.buys, a.supplier, a.notes, a.nextNote, sold.get(a.id) || ''].some((v) => v.toLowerCase().includes(query)));
+    rows = rows.filter((a) => [a.name, peopleText(a), a.address, a.what, a.buys, a.supplier, a.notes, a.nextNote, sold.get(a.id) || ''].some((v) => v.toLowerCase().includes(query)));
   }
   rows = rows.map((a) => ({ a, d: contactAge(a), v: gp12(a, end) }));
   if (kind === 'Follow') rows.sort((x, y) => (x.a.next < y.a.next ? -1 : x.a.next > y.a.next ? 1 : 0));
@@ -984,9 +1002,18 @@ function openView(id) {
     add('Special Rate', pct(a.rate, 2) + ' of ' + basisWord() + (a.rateFrom ? ' · From ' + monthLabel(a.rateFrom) : '') + (a.rateUntil ? (ended ? ' · Ended ' : ' · Until end of ') + monthLabel(a.rateUntil) : ''), ended ? null : 'up');
   }
   if (a.ratePast.length) add('Earlier Rates', a.ratePast.map((x) => pct(x.rate, 2) + (x.from ? ' ' + monthLabel(x.from) + ' to ' : ' until end of ') + monthLabel(x.until)).join(', '));
-  add('Main Contact', a.contact);
+  add('Main Contact', whoText(a.contact, a.role));
   add('Phone', a.phone);
   add('Email', a.email);
+  const pw = el('div');
+  const pd = el('dd', 'ppl');
+  for (const p of a.people) pd.append(personRow(a, p));
+  const addP = el('button', 'link ppl-add', '+ Add Contact');
+  addP.type = 'button';
+  addP.addEventListener('click', () => { $('dlg-view').close(); openForm(a.id, true); });
+  if (a.people.length < MAX_PEOPLE) pd.append(addP);
+  pw.append(el('dt', null, a.people.length ? 'Other Contacts' : 'Contacts'), pd);
+  dl.append(pw);
   if (a.address) {
     const q = encodeURIComponent(a.address.replace(/\s+/g, ' '));
     const apple = 'https://maps.apple.com/?q=' + q;
@@ -1069,6 +1096,28 @@ function openView(id) {
 
   const dlg = $('dlg-view');
   if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; }
+}
+
+// One of the other contacts on the account screen, with their own Call, Text and Email (v43).
+function personRow(a, p) {
+  const box = el('div', 'person');
+  box.append(el('b', null, p.name || p.role || 'No name'));
+  if (p.name && p.role) box.append(el('span', 'muted', p.role));
+  const reach = [p.phone, p.email].filter(Boolean).join(' \u00b7 ');
+  if (reach) box.append(el('span', 'person-r', reach));
+  if (db.settings.showContact) {
+    const L = contactLinks(p), acts = el('span', 'person-acts');
+    for (const [label, href, type] of [['Call', L.tel, 'call'], ['Text', L.sms, 'text'], ['Email', L.mail, 'email']]) {
+      if (!href) continue;
+      const x = el('a', 'btn sm', label);
+      x.href = href;
+      x.setAttribute('aria-label', label + ' ' + (p.name || p.role || 'this contact'));
+      x.addEventListener('click', () => touch(a.id, type, p.name));
+      acts.append(x);
+    }
+    if (acts.firstChild) box.append(acts);
+  }
+  return box;
 }
 
 for (const [idn, type] of [['v-call', 'call'], ['v-text', 'text'], ['v-mail', 'email']]) {
@@ -1163,7 +1212,83 @@ $('f-acc').elements.rate.addEventListener('input', () => {
   from.value = rateWas.auto = numOrNull($('f-acc').elements.rate.value) === rateWas.rate ? rateWas.from : thisMonth();
 });
 const FORM_FIELDS = ['kind', 'name', 'contact', 'phone', 'email', 'address', 'what', 'buys', 'supplier', 'last', 'next', 'nextType', 'visitEvery', 'nextNote', 'rate', 'rateFrom', 'rateUntil', 'notes'];
-function openForm(id) {
+/* Contacts in the account form (v43). A job is a pick list plus "Other", which opens a box to type in. */
+let jobN = 0;
+function jobField(value) {
+  const wrap = el('div', 'job');
+  const lab = el('label', 'field'), sel = document.createElement('select');
+  sel.append(new Option('Not set', ''), ...JOBS.map((j) => new Option(j, j)), new Option('Other (type it)', '*'));
+  lab.append(el('span', null, 'Job'), sel);
+  const oLab = el('label', 'field'), inp = document.createElement('input');
+  inp.maxLength = 60; inp.autocomplete = 'off'; inp.placeholder = 'e.g. Warehouse Lead';
+  oLab.append(el('span', null, 'Their Job'), inp);
+  wrap.append(lab, oLab);
+  const known = JOBS.find((j) => j.toLowerCase() === (value || '').toLowerCase());
+  sel.value = !value ? '' : known || '*';
+  inp.value = value && !known ? value : '';
+  const show = () => { oLab.hidden = sel.value !== '*'; };
+  sel.addEventListener('change', () => { show(); if (sel.value === '*') inp.focus(); });
+  show();
+  return { wrap, get: () => (sel.value === '*' ? inp.value.trim() : sel.value) };
+}
+let mainJob = null;   // the main contact's job field
+let formPeople = [];  // one entry per extra contact block: { id, box, get }
+function setMain(p) {
+  const f = $('f-acc').elements;
+  f.contact.value = p.name; f.phone.value = p.phone; f.email.value = p.email;
+  mainJob = jobField(p.role);
+  $('f-acc-job').replaceChildren(mainJob.wrap);
+}
+const getMain = () => { const f = $('f-acc').elements; return { name: f.contact.value, role: mainJob.get(), phone: f.phone.value, email: f.email.value }; };
+function personBlock(p) {
+  const box = el('fieldset', 'person-f'), n = ++jobN;
+  const mk = (label, type, max, val) => {
+    const l = el('label', 'field'), i = document.createElement('input');
+    i.type = type; i.maxLength = max; i.autocomplete = 'off'; i.value = val || ''; i.id = 'pf-' + n + '-' + label.toLowerCase();
+    l.append(el('span', null, label), i);
+    return [l, i];
+  };
+  const [nl, ni] = mk('Name', 'text', 120, p.name), [pl, pi] = mk('Phone', 'tel', 40, p.phone), [el2, ei] = mk('Email', 'email', 120, p.email);
+  const job = jobField(p.role), two = el('div', 'two'), tools = el('div', 'person-t');
+  two.append(pl, el2);
+  const me = { id: p.id || uid(), box, first: ni, get: () => ({ id: me.id, name: ni.value, role: job.get(), phone: pi.value, email: ei.value }) };
+  const up = el('button', 'link', 'Make Main Contact'), rm = el('button', 'link danger-link', 'Remove');
+  up.type = rm.type = 'button';
+  up.addEventListener('click', () => {
+    const now = me.get(), was = getMain();
+    setMain(now);
+    if (was.name.trim() || was.phone.trim() || was.email.trim()) {
+      const nb = personBlock(was);
+      box.replaceWith(nb.box);
+      formPeople[formPeople.indexOf(me)] = nb;
+    } else drop();
+    peopleUi();
+    $('f-acc').elements.contact.focus();
+    toast((now.name.trim() || 'That contact') + ' is the main contact once you save.');
+  });
+  const drop = () => { formPeople = formPeople.filter((x) => x !== me); box.remove(); };
+  rm.addEventListener('click', async () => {
+    const v = me.get();
+    if ((v.name.trim() || v.phone.trim() || v.email.trim()) && !(await ask('Remove ' + (v.name.trim() || 'this contact') + '? It\'s final once you save the account.', { ok: 'Remove', danger: true }))) return;
+    drop();
+    peopleUi();
+    $('f-acc-more').focus();
+  });
+  tools.append(up, rm);
+  box.append(el('legend', null, 'Other Contact'), nl, job.wrap, two, tools);
+  return me;
+}
+function peopleUi() { $('f-acc-more').hidden = formPeople.length >= MAX_PEOPLE; }
+function addPerson(p) {
+  const b = personBlock(p);
+  formPeople.push(b);
+  $('f-acc-ppl').append(b.box);
+  peopleUi();
+  return b;
+}
+$('f-acc-more').addEventListener('click', () => addPerson({}).first.focus());
+
+function openForm(id, newPerson) {
   const f = $('f-acc');
   const a = id ? db.accounts.find((x) => x.id === id) : null;
   editId = a ? a.id : null;
@@ -1174,8 +1299,19 @@ function openForm(id) {
   f.elements.kind.value = k;
   rateWas = { rate: numOrNull(f.elements.rate.value), from: f.elements.rateFrom.value, auto: null };
   $('f-acc-err').textContent = '';
+  setMain(a ? { name: a.contact, role: a.role, phone: a.phone, email: a.email } : { name: '', role: '', phone: '', email: '' });
+  formPeople = [];
+  $('f-acc-ppl').replaceChildren();
+  for (const p of a ? a.people : []) addPerson(p);
+  peopleUi();
   $('dlg-acc').showModal();
   if (!a) f.elements.name.focus();
+  else if (newPerson) {
+    // No main contact yet? Then that's the one to fill in.
+    const b = a.contact || a.phone || a.email ? addPerson({}) : null;
+    (b ? b.first : f.elements.contact).focus();
+    (b ? b.box : f.elements.contact).scrollIntoView({ block: 'center' });
+  }
 }
 $('f-acc').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1183,6 +1319,11 @@ $('f-acc').addEventListener('submit', async (e) => {
   const old = editId ? db.accounts.find((x) => x.id === editId) : null;
   const v = { id: editId || uid(), log: old ? old.log : [], sales: old ? old.sales : [] };
   for (const n of FORM_FIELDS) v[n] = f.elements[n].value;
+  v.role = mainJob.get();
+  const ppl = formPeople.map((p) => p.get());
+  const lost = ppl.findIndex((p) => p.role && !p.name.trim() && !p.phone.trim() && !p.email.trim());
+  if (lost >= 0) { $('f-acc-err').textContent = 'Add a name, phone or email for the other contact, or remove it.'; formPeople[lost].first.focus(); return; }
+  v.people = ppl;
   v.added = old ? old.added : todayStr();
   v.base = old && old.last === v.last ? old.base : ''; // a newly typed date is worked out in clean()
   const rec = clean({ accounts: [v] }).accounts[0];
@@ -1972,7 +2113,7 @@ function showResults() {
   const ul = $('ord-results');
   ul.replaceChildren();
   if (!db.accounts.length) { ul.append(el('li', 'hint', 'No accounts yet. Add one in the Accounts tab first.')); return; }
-  const list = db.accounts.filter((a) => !q || (a.name + ' ' + a.contact).toLowerCase().includes(q))
+  const list = db.accounts.filter((a) => !q || (a.name + ' ' + peopleText(a)).toLowerCase().includes(q))
     .sort((x, y) => (q ? (x.name.toLowerCase().startsWith(q) ? 0 : 1) - (y.name.toLowerCase().startsWith(q) ? 0 : 1) : 0) || x.name.localeCompare(y.name));
   if (!list.length) { ul.append(el('li', 'hint', 'No account matches "' + q + '". Add it in the Accounts tab first.')); return; }
   for (const a of list.slice(0, 8)) {
@@ -2348,8 +2489,9 @@ function renderVersions() {
     return li;
   }));
 }
-// Feedback: sending isn't built yet, so this only says who to tell. Add the sending step here and in #dlg-fb.
-$('fb-open').addEventListener('click', () => $('dlg-fb').showModal());
+// Send Feedback opens a short Google Form (v43). Only the app version goes along, in its own question.
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScbsYB9J08Fqkr-1s-QmQh-YlEWUkkrbTPkVTXSUoQMAoVYQw/viewform?usp=pp_url&entry.1429633296=';
+$('fb-open').href = FEEDBACK_URL + encodeURIComponent(APP_VERSION);
 $('ver-tag').textContent = 'Test Version · ' + APP_VERSION;
 let draftProd = [];
 function drawProd() {
@@ -2870,8 +3012,10 @@ function buildWorkbook() {
   const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const zeros = drawZeros();
   const sheets = [
-    { name: 'Accounts', cols: [{ h: 'Name', w: 28 }, { h: 'Type', w: 10 }, { h: 'Main Contact', w: 22 }, { h: 'Phone', w: 16 }, { h: 'Email', w: 26 }, { h: 'Address', w: 32 }, { h: 'What They Do', w: 32 }, { h: 'What They Buy', w: 28 }, { h: 'Competitor Supplier', w: 24 }, { h: 'Last Contacted', t: 'date', w: 14 }, { h: 'Last Visit', t: 'date', w: 14 }, { h: 'Next Follow-Up', t: 'date', w: 14 }, { h: 'Follow-Up Type', w: 14 }, { h: 'Follow-Up About', w: 28 }, { h: 'GP Last 12 Months', t: 'money', w: 18 }, { h: 'Notes', w: 40 }],
-      rows: db.accounts.slice().sort((a, b) => a.name.localeCompare(b.name)).map((a) => [a.name, a.kind, a.contact, a.phone, a.email, a.address, a.what, a.buys, a.supplier, a.last, lastVisit(a), a.next, a.next ? TYPE_WORD[a.nextType] : '', a.nextNote, gp12(a, end), a.notes]) },
+    { name: 'Accounts', cols: [{ h: 'Name', w: 28 }, { h: 'Type', w: 10 }, { h: 'Main Contact', w: 22 }, { h: 'Job', w: 18 }, { h: 'Phone', w: 16 }, { h: 'Email', w: 26 }, { h: 'Address', w: 32 }, { h: 'What They Do', w: 32 }, { h: 'What They Buy', w: 28 }, { h: 'Competitor Supplier', w: 24 }, { h: 'Last Contacted', t: 'date', w: 14 }, { h: 'Last Visit', t: 'date', w: 14 }, { h: 'Next Follow-Up', t: 'date', w: 14 }, { h: 'Follow-Up Type', w: 14 }, { h: 'Follow-Up About', w: 28 }, { h: 'GP Last 12 Months', t: 'money', w: 18 }, { h: 'Notes', w: 40 }],
+      rows: db.accounts.slice().sort((a, b) => a.name.localeCompare(b.name)).map((a) => [a.name, a.kind, a.contact, a.role, a.phone, a.email, a.address, a.what, a.buys, a.supplier, a.last, lastVisit(a), a.next, a.next ? TYPE_WORD[a.nextType] : '', a.nextNote, gp12(a, end), a.notes]) },
+    { name: 'Contacts', cols: [{ h: 'Account', w: 28 }, { h: 'Contact', w: 24 }, { h: 'Job', w: 20 }, { h: 'Phone', w: 16 }, { h: 'Email', w: 28 }, { h: 'Main Contact', w: 13 }],
+      rows: db.accounts.slice().sort((a, b) => a.name.localeCompare(b.name)).flatMap((a) => [{ name: a.contact, role: a.role, phone: a.phone, email: a.email, main: true }, ...a.people].filter((p) => p.name || p.phone || p.email).map((p) => [a.name, p.name, p.role, p.phone, p.email, p.main ? 'Yes' : ''])) },
     { name: 'Sales', cols: [{ h: 'Date', t: 'date', w: 12 }, { h: 'Customer', w: 28 }, { h: 'Product Type', w: 20 }, { h: 'Sale', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'GP %', t: 'pct', w: 9 }, { h: 'PO Or Note', w: 24 }],
       rows: db.orders.slice().sort((x, y) => byDate(x.d, y.d)).map((o) => [o.d, acctName(o.acct), o.product, o.sale, o.gp, o.sale && o.gp != null ? o.gp / o.sale : null, o.note]) },
     { name: 'Commission', cols: [{ h: 'Month', t: 'month', w: 12 }, { h: 'Sales', t: 'money', w: 14 }, { h: 'GP', t: 'money', w: 14 }, { h: 'GP %', t: 'pct', w: 9 }, { h: 'Expected', t: 'money', w: 14 }, { h: 'Paid', t: 'money', w: 14 }, { h: 'Paid Minus Expected', t: 'money', w: 20 }, { h: 'Bonus Or Spiff', t: 'money', w: 16 }, { h: 'Base Pay', t: 'money', w: 12 }, { h: 'Total Pay', t: 'money', w: 14 }, { h: 'Notes', w: 32 }],
@@ -3023,6 +3167,7 @@ const IMP_FIELDS = [
   ['name', 'Company', ['accountname', 'company', 'companyname', 'account', 'customer', 'customername', 'business', 'businessname', 'organization', 'organisation', 'organizationname', 'client', 'clientname', 'name']],
   ['contact', 'Contact Or First Name', ['contactname', 'fullname', 'contact', 'primarycontact', 'contactperson', 'firstname', 'first']],
   ['contact2', 'Last Name', ['lastname', 'surname', 'last']],
+  ['role', 'Job Title', ['jobtitle', 'title', 'contacttitle', 'job', 'position', 'role', 'contactrole']],
   ['phone', 'Phone', ['phone', 'businessphone', 'mainphone', 'workphone', 'telephone', 'tel', 'phonenumber', 'mobile', 'mobilephone', 'cell', 'cellphone']],
   ['email', 'Email', ['email', 'emailaddress', 'workemail', 'businessemail']],
   ['street', 'Street Address', ['billingstreet', 'street', 'address', 'streetaddress', 'address1', 'addressline1', 'mailingstreet', 'shippingstreet', 'billingaddress', 'mailingaddress']],
@@ -3072,25 +3217,29 @@ function impBuild() {
   const skip = f.elements.skip.checked;
   const have = new Set(db.accounts.map((a) => a.name.toLowerCase()));
   const get = (r, k) => (map[k] == null ? '' : String(r[map[k]] == null ? '' : r[map[k]]).trim());
-  const byName = new Map(), res = { add: [], dupes: 0, noName: 0, merged: 0 };
+  const byName = new Map(), res = { add: [], dupes: 0, noName: 0, merged: 0, repeat: 0 };
   for (const r of imp.rows) {
     const name = get(r, 'name');
     if (!name) { res.noName++; continue; }
     const key = name.toLowerCase();
     if (skip && have.has(key)) { res.dupes++; continue; }
     const contact = [get(r, 'contact'), get(r, 'contact2')].filter(Boolean).join(' ');
-    const phone = get(r, 'phone'), email = get(r, 'email');
+    const role = get(r, 'role'), phone = get(r, 'phone'), email = get(r, 'email');
     if (byName.has(key)) {
-      // Same company again (a contacts export): keep the extra person in its notes.
+      // Same company again (a contacts export): another contact (v43). The first person found is the main one.
       const a = byName.get(key);
-      const extra = [contact, phone, email].filter(Boolean).join(', ');
-      if (extra && !a.notes.includes(extra)) a.notes = (a.notes ? a.notes + '\n' : '') + 'Also: ' + extra;
+      if (!contact && !phone && !email) { res.repeat++; continue; }
+      const same = (p) => [p.name, p.phone, p.email].join('\n').toLowerCase() === [contact, phone, email].join('\n').toLowerCase();
+      if (same({ name: a.contact, phone: a.phone, email: a.email }) || a.people.some(same)) { res.repeat++; continue; }
+      if (!a.contact && !a.phone && !a.email) Object.assign(a, { contact, role, phone, email });
+      else if (a.people.length < MAX_PEOPLE) a.people.push({ name: contact, role, phone, email });
+      else a.notes = (a.notes ? a.notes + '\n' : '') + 'Also: ' + [contact, role, phone, email].filter(Boolean).join(', ');
       res.merged++;
       continue;
     }
     const cityLine = [get(r, 'city'), [get(r, 'prov'), get(r, 'postal')].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     const a = {
-      kind, name, contact, phone, email,
+      kind, name, contact, role, phone, email, people: [],
       address: [get(r, 'street').replace(/\s*\n\s*/g, ', '), cityLine].filter(Boolean).join(', '),
       what: get(r, 'what'), buys: get(r, 'buys'), notes: get(r, 'notes'), last: impDate(get(r, 'last')), added: todayStr()
     };
@@ -3111,7 +3260,8 @@ function impPreview() {
   const r = impBuild();
   const bits = [plural(r.add.length, 'new ' + word)];
   if (r.dupes) bits.push(plural(r.dupes, 'company') + ' you already have, skipped');
-  if (r.merged) bits.push(plural(r.merged, 'extra contact') + ' added to notes');
+  if (r.merged) bits.push(plural(r.merged, 'more contact') + ' at those companies');
+  if (r.repeat) bits.push(plural(r.repeat, 'repeated row') + ', skipped');
   if (r.noName) bits.push(plural(r.noName, 'row') + ' with no company name, skipped');
   $('imp-sum').textContent = bits.join(' · ');
   $('imp-sample').replaceChildren(...r.add.slice(0, 4).map((a) => el('li', null, [a.name, a.contact, a.phone || a.email, a.address].filter(Boolean).join(' · '))));
@@ -3223,11 +3373,11 @@ $('d-erase').addEventListener('click', async () => {
 function sampleData() {
   const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return dayStr(d); };
   let nPh = 0;
-  const A = (kind, name, contact, what, buys, supplier, days, notes, next, nextNote, log) => ({
-    id: uid(), kind, name, contact, phone: '(555) 010-' + (1000 + 11 * ++nPh), email: contact.split(' ')[0].toLowerCase() + '@example.com', what, buys, supplier, last: days == null ? '' : ago(days), notes: notes || '',
+  const A = (kind, name, who, what, buys, supplier, days, notes, next, nextNote, log) => { const [, contact, role] = who.match(/^(.*?)(?: \((.*)\))?$/); return {
+    id: uid(), kind, name, contact, role: role || '', people: [], phone: '(555) 010-' + (1000 + 11 * ++nPh), email: contact.split(' ')[0].toLowerCase() + '@example.com', what, buys, supplier, last: days == null ? '' : ago(days), notes: notes || '',
     next: next == null ? '' : ago(-next), nextNote: nextNote || '', nextType: 'call', visitEvery: null,
     log: (log || []).map(([d, note, type]) => ({ d: ago(d), note, type: type || 'call' })), sales: []
-  });
+  }; };
   const accounts = [
     A('Account', 'Northline Mechanical', 'Dave R. (Purchasing)', 'Commercial HVAC contractor, about 20 techs', 'Wire, disconnects, breakers', 'Big-box store (small orders)', 3, 'Orders every Monday. Wants pricing by Friday.', 4, 'Send pricing on the rooftop units job', [[40, 'Walked the shop with Dave, met the new estimator', 'visit'], [30, 'Quoted disconnects, won it'], [3, 'Asked for rooftop unit job pricing']]),
     A('Account', 'Brightway Electric', 'Sam K. (Owner)', 'Residential and small commercial electrician', 'Lighting, panels, boxes', 'None', 19, 'Quiet lately.', -2, 'Ask about the new subdivision job', [[19, 'Said business is slow until spring']]),
@@ -3252,7 +3402,7 @@ function sampleData() {
   ];
   const PRE = ['Ironwood', 'Lakeshore', 'Bluewater', 'Cedar Point', 'Northgate', 'Riverbend', 'Stonebridge', 'Fairview', 'Kingsway', 'Oakridge', 'Pinecrest', 'Westbrook', 'Silverline', 'Redstone', 'Highland', 'Eastview', 'Trillium', 'Granite', 'Copperfield', 'Birchmount', 'Summerhill', 'Ashford', 'Wellington', 'Crestview', 'Hillcrest', 'Bayside', 'Elmwood', 'Glenview', 'Rockport', 'Sterling', 'Meadowvale', 'Brookside', 'Thornhill', 'Clearwater', 'Falcon', 'Victoria', 'Lighthouse', 'Keystone', 'Harvest', 'Centennial', 'Woodbine', 'Morningside', 'Parkview', 'Sandalwood', 'Heritage', 'Kensington', 'Dufferin', 'Rosedale', 'Algonquin', 'Muskoka'];
   const FIRST = ['Mike', 'Jen', 'Raj', 'Lisa', 'Carlos', 'Emma', 'Kevin', 'Aisha', 'Paul', 'Nina', 'Greg', 'Sofia', 'Dan', 'Mei', 'Steve', 'Olivia', 'Marco', 'Hannah', 'Tariq', 'Rachel', 'Luc', 'Grace', 'Ben', 'Fatima', 'Chris', 'Laura', 'Amir', 'Julie', 'Owen', 'Kim'];
-  const ROLE = ['Purchasing', 'Owner', 'Project Manager', 'Estimator', 'Site Super', 'Maintenance Lead', 'Operations', 'Buyer'];
+  const ROLE = ['Purchasing', 'Owner', 'Project Manager', 'Estimator', 'Site Super', 'Maintenance', 'Operations', 'Foreman'];
   const STREET = ['Dundas St W', 'Bloor St W', 'Eglinton Ave E', 'Lakeshore Blvd W', 'Steeles Ave W', 'Hurontario St', 'Queen St E', 'King St E', 'Kennedy Rd', 'Warden Ave', 'Dixie Rd', 'Weston Rd', 'Jane St', 'Finch Ave W', 'Sheppard Ave E', 'Highway 7', 'Main St N', 'Brant St'];
   const CITY = ['Toronto', 'Mississauga', 'Brampton', 'Vaughan', 'Markham', 'Oakville', 'Burlington', 'Hamilton', 'Pickering', 'Oshawa'];
   const COMP = ['A national distributor', 'Big-box store', 'Online', 'Local supply house', 'Splits with a national distributor', 'None'];
@@ -3287,6 +3437,7 @@ function sampleData() {
     if (kind === 'Account' && rnd() < 0.15) a.visitEvery = pick([14, 21, 60]);
     return a;
   };
+  accounts[0].people.push({ id: uid(), name: 'Renee B.', role: 'Owner', phone: '(555) 010-2001', email: 'renee@example.com' }, { id: uid(), name: 'Marcus T.', role: 'Site Super', phone: '(555) 010-2002', email: '' });
   while (accounts.filter((a) => a.kind === 'Account').length < 30) accounts.push(makeOne('Account'));
   while (accounts.filter((a) => a.kind === 'Prospect').length < 20) accounts.push(makeOne('Prospect'));
 
@@ -3917,7 +4068,7 @@ function quickResults() {
   // Without a search: follow-ups due first (and visits due, when logging a visit), then the ones you talked to last.
   const rank = (a) => (a.next && a.next <= today ? 0 : qType === 'visit' && visitFlag(a) && visitOver(a) > 0 ? 1 : 2);
   const list = q
-    ? db.accounts.filter((a) => (a.name + ' ' + a.contact).toLowerCase().includes(q))
+    ? db.accounts.filter((a) => (a.name + ' ' + peopleText(a)).toLowerCase().includes(q))
       .sort((x, y) => (x.name.toLowerCase().startsWith(q) ? 0 : 1) - (y.name.toLowerCase().startsWith(q) ? 0 : 1) || x.name.localeCompare(y.name))
     : [...db.accounts].sort((x, y) => rank(x) - rank(y) || (y.last || '').localeCompare(x.last || '') || x.name.localeCompare(y.name));
   $('q-acct-h').textContent = q ? 'Which account?' : 'Which account? Due ones first, then the ones you talked to last.';
@@ -3968,7 +4119,7 @@ const TOUR = [
   { view: 'settings', grp: 'products', sel: '#cat-list', t: 'Product Types', p: 'The list you pick from when you log a sale. Change it to match what you sell.' },
   { view: 'settings', grp: 'look', sel: '#set-colors', t: 'Customize And Colour', p: 'Pick the main colour, and hide what you don\'t use, like the Sales tab.' },
   { view: 'settings', grp: 'data', sel: '#d-export', up: '.row-btns', t: 'Your Data: Back It Up', p: 'Everything lives on this device only, so save a backup now and then. You can also import accounts from a spreadsheet, export to Excel or print a report here.' },
-  { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. Something missing or annoying? Tell the rep who gave you Book Of Mine. What to tell them is at the top of Version And Feedback. You can take this tour again from Settings any time.' }
+  { view: 'settings', t: 'You\'re Set', p: 'Set your plan, then add your accounts. Something missing or annoying? Tap Send Feedback at the top of Version And Feedback. You can take this tour again from Settings any time.' }
 ];
 let tourI = -1, tourEls = null, tourTarget = null, tourPrev = null;
 let tourY = 0, tourTouch = null, tourUndo = []; // where the page is held, where a touch started, what to put back at the end
@@ -4370,7 +4521,7 @@ function icsFor(a) {
   const d = a.next.replace(/-/g, '');
   const what = (TYPE_WORD[a.nextType] || 'Follow up') + ': ' + a.name;
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const desc = [a.nextNote, a.contact, a.phone, a.email].filter(Boolean).join('\n');
+  const desc = [a.nextNote, whoText(a.contact, a.role), a.phone, a.email].filter(Boolean).join('\n');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Book Of Mine//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
     'UID:' + uid() + '@repbook', 'DTSTAMP:' + stamp, 'DTSTART:' + d + 'T090000', 'DTEND:' + d + 'T091500', 'SUMMARY:' + esc(what)];
   if (desc) lines.push('DESCRIPTION:' + esc(desc));

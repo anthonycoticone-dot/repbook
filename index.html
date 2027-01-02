@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=42">
-<script src="guard.js?v=42"></script>
-<script src="app.js?v=42" defer></script>
+<link rel="stylesheet" href="style.css?v=43">
+<script src="guard.js?v=43"></script>
+<script src="app.js?v=43" defer></script>
 </head>
 <body>
 <header class="top">
@@ -371,7 +371,7 @@
       </div>
       <p id="d-msg" class="msg" role="status"></p>
       <h3 class="sub-h">Export To Excel Or Google Sheets</h3>
-      <p class="hint">One spreadsheet with tabs for accounts, sales, commission, sales by account and your call and visit history. Opens in Excel. For Google Sheets, open sheets.google.com, then File, Import, Upload.</p>
+      <p class="hint">One spreadsheet with tabs for accounts, contacts, sales, commission, sales by account and your call and visit history. Opens in Excel. For Google Sheets, open sheets.google.com, then File, Import, Upload.</p>
       <div class="row-btns"><button type="button" class="btn" id="d-xlsx">Export Spreadsheet</button></div>
       <h3 class="sub-h">Print A Report</h3>
       <p class="hint">Commission, sales by account, every sale logged and every call for one month or one quarter. Pick Save As PDF in the print window to keep a copy.</p>
@@ -386,23 +386,24 @@
       <h2 id="privacy-h" tabindex="-1">Privacy</h2>
       <p class="hint">Updated January 1, 2027.</p>
       <h3 class="sub-h">What Book Of Mine Keeps</h3>
-      <p>What you type or import: accounts, contacts, notes, call and visit history, sales, quotes, your pay plan and your settings. It's saved in this browser, on this device, along with daily copies of it from the last 7 days you used the app. The person who makes Book Of Mine can't see it. There are no ads, no cookies and no tracking by Book Of Mine, so a browser's Do Not Track setting changes nothing here.</p>
+      <p>What you type or import: accounts, contacts and their jobs, notes, call and visit history, sales, quotes, your pay plan and your settings. It's saved in this browser, on this device, along with daily copies of it from the last 7 days you used the app. The person who makes Book Of Mine can't see it. There are no ads, no cookies and no tracking by Book Of Mine, so a browser's Do Not Track setting changes nothing here.</p>
       <h3 class="sub-h">What Can Leave Your Device</h3>
       <ul class="plain">
         <li><b>Opening the app:</b> it loads from GitHub, which may log your IP address like most web hosts do. Your book isn't part of that.</li>
         <li><b>Talk To Type:</b> your browser turns your voice into text, and may send the audio to its own speech service, such as Apple or Google. Book Of Mine doesn't keep the audio. It asks you before the first use.</li>
         <li><b>Maps:</b> tapping an address sends it to Google Maps or Apple Maps.</li>
         <li><b>Call, Text, Email and Add To Calendar:</b> these hand the details to your phone's own apps.</li>
+        <li><b>Send Feedback:</b> this opens a poll on Google Forms. The app version is filled in for you. Your answers, and your name if you give it, go to a private Google Sheet that the person who makes Book Of Mine reads, with the help of an AI assistant. Nothing from your book is sent.</li>
         <li><b>Backups, spreadsheets and printed reports:</b> these are files with your customers' details in them. You choose where they go, so keep them somewhere safe.</li>
       </ul>
       <h3 class="sub-h">How Long It's Kept, And Deleting It</h3>
-      <p>It stays until you delete it, or until your browser's data is cleared. You can remove one account at a time, or use Erase Everything above to delete the whole book and its daily copies. Something you delete on its own can stay in a daily copy until newer ones replace it, or until you tap Delete Daily Copies. Files you saved, calendar entries and anything in other apps have to be deleted there.</p>
+      <p>It stays until you delete it, or until your browser's data is cleared. You can remove one account at a time, or use Erase Everything above to delete the whole book and its daily copies. Something you delete on its own can stay in a daily copy until newer ones replace it, or until you tap Delete Daily Copies. Files you saved, calendar entries and anything in other apps have to be deleted there. To have poll answers removed, send another one that says so and roughly when you sent the first.</p>
       <h3 class="sub-h">Your Customers' Details</h3>
       <p>Check your company's rules before you put customer information in here. Only keep what you need, and lock your phone.</p>
       <h3 class="sub-h">Cost</h3>
       <p>Book Of Mine is free while it's being tested. There's no trial, no subscription and nothing to cancel.</p>
       <h3 class="sub-h">Questions</h3>
-      <p>Ask the rep who gave you Book Of Mine, or <a class="link" href="https://github.com/anthonycoticone-dot/repbook/issues" target="_blank" rel="noopener noreferrer">write on Book Of Mine's GitHub page</a>. That page is public and needs a GitHub account, so never put customer details there. If any of this changes, this page and the version list will say so.</p>
+      <p>Ask the rep who gave you Book Of Mine, use Send Feedback in Settings, or <a class="link" href="https://github.com/anthonycoticone-dot/repbook/issues" target="_blank" rel="noopener noreferrer">write on Book Of Mine's GitHub page</a>. The GitHub page is public and needs a GitHub account, so never put customer details there. If any of this changes, this page and the version list will say so.</p>
     </div>
 
     <div class="panel" data-grp="data" hidden>
@@ -429,8 +430,8 @@
 
     <div class="panel" data-grp="about" hidden>
       <h2>Tell Me What You Think</h2>
-      <div class="row-btns fb-go"><button type="button" class="btn primary" id="fb-open" aria-haspopup="dialog">Send Feedback</button></div>
-      <p class="hint">This is an early test. What's missing, what's annoying, and would you pay $5 a month for it?</p>
+      <div class="row-btns fb-go"><a class="btn primary" id="fb-open" target="_blank" rel="noopener noreferrer">Send Feedback</a></div>
+      <p class="hint">Opens a one-minute poll on Google Forms. No sign-in needed, and your name is optional. Nothing from your book is sent, only the app version. Please leave customer names out.</p>
     </div>
 
     <div class="panel" data-grp="about" hidden>
@@ -543,10 +544,13 @@
     </label>
     <label class="field"><span>Company Name *</span><input name="name" maxlength="120" required autocomplete="off"></label>
     <label class="field"><span>Main Contact</span><input name="contact" maxlength="120" autocomplete="off"></label>
+    <div id="f-acc-job"></div>
     <div class="two">
       <label class="field"><span>Phone</span><input name="phone" type="tel" maxlength="40" autocomplete="off"></label>
       <label class="field"><span>Email</span><input name="email" type="email" maxlength="120" autocomplete="off"></label>
     </div>
+    <div id="f-acc-ppl"></div>
+    <button type="button" class="btn ppl-more" id="f-acc-more">+ Add Another Contact</button>
     <label class="field"><span>Address</span><textarea name="address" rows="2" maxlength="200" autocomplete="off" placeholder="e.g. 120 King St W, Toronto, ON"></textarea></label>
     <label class="field"><span>What They Do</span><textarea name="what" rows="2" maxlength="400" placeholder="e.g. Commercial HVAC contractor, 20 techs"></textarea></label>
     <label class="field"><span>What They Buy</span><textarea name="buys" rows="2" maxlength="400" placeholder="e.g. Wire, breakers, lighting"></textarea></label>
@@ -735,18 +739,6 @@
       <button type="submit" class="btn primary">Save</button>
     </div>
   </form>
-</dialog>
-
-<!-- Feedback: a note for now, until sending is built -->
-<dialog id="dlg-fb" class="sheet" aria-labelledby="fb-h">
-  <div class="sheet-h"><h2 id="fb-h">Sending Is Coming Later</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-  <p>You can't send feedback from the app yet. For now, tell the rep who gave you Book Of Mine:</p>
-  <ul>
-    <li>What's missing?</li>
-    <li>What's annoying?</li>
-    <li>Would you pay $5 a month for it?</li>
-  </ul>
-  <div class="row-btns end"><button type="button" class="btn primary" data-close>OK</button></div>
 </dialog>
 
 <!-- Account sales for a month -->
