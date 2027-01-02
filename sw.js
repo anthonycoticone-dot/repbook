@@ -1,7 +1,7 @@
 // Offline cache. Network first so testers always get the newest version; the cache is the fallback.
 // Raise CACHE with every release (same N as the ?v=N tags in index.html).
-const CACHE = 'bookofmine-v41';
-const FILES = ['./', 'index.html', 'style.css?v=41', 'app.js?v=41', 'guard.js?v=41', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'bookofmine-v42';
+const FILES = ['./', 'index.html', 'style.css?v=42', 'app.js?v=42', 'guard.js?v=42', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

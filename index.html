@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=41">
-<script src="guard.js?v=41"></script>
-<script src="app.js?v=41" defer></script>
+<link rel="stylesheet" href="style.css?v=42">
+<script src="guard.js?v=42"></script>
+<script src="app.js?v=42" defer></script>
 </head>
 <body>
 <header class="top">
@@ -351,6 +351,12 @@
       <div class="row-btns">
         <button type="button" class="btn" id="d-sample">Load Sample Data</button>
       </div>
+      <label class="field bak-f"><span>Remind Me To Back Up</span><select id="set-bak"><option value="7">Every Week</option><option value="1">Every Day</option></select></label>
+      <h3 class="sub-h">Daily Copies</h3>
+      <p class="hint">Book Of Mine copies your book by itself the first time you open it each day, and keeps the last 7. Go back to one if you delete or change something by mistake. They're on this device only, so they don't replace a backup.</p>
+      <ul id="day-list" class="day-list"></ul>
+      <p id="day-none" class="hint" hidden></p>
+      <button type="button" class="link st-hide" id="day-del" hidden>Delete Daily Copies</button>
       <h3 class="sub-h">Import From A Spreadsheet</h3>
       <p class="hint">Bring in accounts from Salesforce, HubSpot, Excel or Google Sheets. Export your accounts or contacts as a CSV or Excel file, then pick it here. You'll see how the columns match before anything is added. Check your company's rules before moving customer data.</p>
       <div class="row-btns">
@@ -378,9 +384,9 @@
 
     <div class="panel" id="privacy" data-grp="data" hidden>
       <h2 id="privacy-h" tabindex="-1">Privacy</h2>
-      <p class="hint">Updated December 29, 2026.</p>
+      <p class="hint">Updated January 1, 2027.</p>
       <h3 class="sub-h">What Book Of Mine Keeps</h3>
-      <p>What you type or import: accounts, contacts, notes, call and visit history, sales, quotes, your pay plan and your settings. It's saved in this browser, on this device. The person who makes Book Of Mine can't see it. There are no ads, no cookies and no tracking by Book Of Mine, so a browser's Do Not Track setting changes nothing here.</p>
+      <p>What you type or import: accounts, contacts, notes, call and visit history, sales, quotes, your pay plan and your settings. It's saved in this browser, on this device, along with daily copies of it from the last 7 days you used the app. The person who makes Book Of Mine can't see it. There are no ads, no cookies and no tracking by Book Of Mine, so a browser's Do Not Track setting changes nothing here.</p>
       <h3 class="sub-h">What Can Leave Your Device</h3>
       <ul class="plain">
         <li><b>Opening the app:</b> it loads from GitHub, which may log your IP address like most web hosts do. Your book isn't part of that.</li>
@@ -390,7 +396,7 @@
         <li><b>Backups, spreadsheets and printed reports:</b> these are files with your customers' details in them. You choose where they go, so keep them somewhere safe.</li>
       </ul>
       <h3 class="sub-h">How Long It's Kept, And Deleting It</h3>
-      <p>It stays until you delete it, or until your browser's data is cleared. You can remove one account at a time, or use Erase Everything above to delete the whole book. Files you saved, calendar entries and anything in other apps have to be deleted there.</p>
+      <p>It stays until you delete it, or until your browser's data is cleared. You can remove one account at a time, or use Erase Everything above to delete the whole book and its daily copies. Something you delete on its own can stay in a daily copy until newer ones replace it, or until you tap Delete Daily Copies. Files you saved, calendar entries and anything in other apps have to be deleted there.</p>
       <h3 class="sub-h">Your Customers' Details</h3>
       <p>Check your company's rules before you put customer information in here. Only keep what you need, and lock your phone.</p>
       <h3 class="sub-h">Cost</h3>
@@ -404,7 +410,7 @@
       <ul class="plain">
         <li><b>Commission is an estimate.</b> Book Of Mine works it out from what you type in. Your employer's pay records and your agreement decide what you're owed. This isn't legal, tax or accounting advice.</li>
         <li><b>It's a test version.</b> It can have mistakes, so check important numbers yourself. As far as the law allows, it comes as is, with no warranty. Rights the law gives you still apply.</li>
-        <li><b>Backups are up to you.</b> There's no copy anywhere else, so a lost phone or cleared browser means a lost book.</li>
+        <li><b>Backups are up to you.</b> Daily copies are on the same device as your book, so a lost phone or cleared browser means a lost book.</li>
         <li><b>Use it lawfully.</b> Only add customer information you're allowed to have, and follow your employer's rules.</li>
         <li><b>Not connected to your employer.</b> Book Of Mine is a personal project. Names like Salesforce, HubSpot, Excel, Google and Apple belong to their owners, who haven't endorsed it.</li>
       </ul>

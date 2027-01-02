@@ -5,12 +5,18 @@
 // The app was called RepBook until v41. Every saved-data key keeps its old 'repbook' name on purpose:
 // renaming one would make testers' saved books look empty.
 const KEY = 'repbook.v1';
-const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false, planPast: [] };
+const DEF_SETTINGS = { basis: 'gp', tiers: [{ from: 0, rate: 10 }], stepBy: 'gpPct', stepMode: 'above', bonusFlat: null, accelRate: null, basePay: null, staleDays: 14, visitDays: 30, flagContact: true, flagVisits: true, showContact: true, showHistory: true, trackSales: true, color: 'green', quotaPer: 'month', quota: null, draw: null, drawType: 'rec', currency: 'CAD', target: null, fyStart: 1, notify: false, planPast: [], backupEvery: 7 };
 // The settings that make up the commission plan. db.settings holds the plan in force now; settings.planPast holds earlier ones,
 // oldest first, each with "until": the last month it covers.
 const PLAN_KEYS = ['basis', 'tiers', 'stepBy', 'stepMode', 'bonusFlat', 'accelRate', 'basePay', 'quotaPer', 'quota', 'draw', 'drawType', 'target', 'prodRates'];
 // Version history. Every change to the app adds an entry here (newest first) and bumps ?v=N and the sw.js cache to match.
 const VERSIONS = [
+  { v: 42, date: '2027-01-01', items: [
+    'Daily copies: Book Of Mine now copies your book by itself the first time you open it each day, and keeps the last 7. If you delete or change something by mistake, go back to an earlier day in Settings, Your Data',
+    'Save Backup opens the share menu on phones that allow it, so you can send the file to iCloud Drive, Google Drive or your email. On other devices it still downloads',
+    'The backup reminder on Today now comes every week instead of every two. You can set it to every day',
+    'Daily copies stay on the same device as your book, so they don\'t replace a backup'
+  ] },
   { v: 41, date: '2026-12-29', items: [
     'RepBook is now called Book Of Mine. Same app, same data: nothing you saved has moved or changed',
     'If the app is on your Home Screen, the icon may still say RepBook. That\'s only the label. Save a backup before you ever remove the icon, because removing it can delete your book',
@@ -285,6 +291,7 @@ function clean(d) {
   const dr = numOrNull(s.draw);
   if (dr != null && dr > 0 && dr <= 1e9) out.settings.draw = dr;
   if (s.drawType === 'non') out.settings.drawType = 'non';
+  if (numOrNull(s.backupEvery) === 1) out.settings.backupEvery = 1;
   const fy = numOrNull(s.fyStart);
   if (fy && fy >= 1 && fy <= 12) out.settings.fyStart = Math.round(fy);
   out.settings.planPast = cleanPast(s.planPast);
@@ -2293,6 +2300,8 @@ function renderSettings() {
   $('set-visit-f').hidden = !db.settings.flagVisits;
   $('set-visit').value = db.settings.visitDays;
   $('set-cur').value = db.settings.currency;
+  $('set-bak').value = String(db.settings.backupEvery);
+  renderDays();
   $('set-target').value = db.settings.target == null ? '' : db.settings.target;
   $('set-target-l').textContent = 'Monthly Target (' + (db.settings.basis === 'gp' ? 'GP' : 'Sales') + ')';
   $('set-fy').value = String(db.settings.fyStart);
@@ -2745,20 +2754,39 @@ $('set-visit').addEventListener('change', (e) => {
 $('set-cur').addEventListener('change', (e) => { db.settings.currency = e.target.value === 'USD' ? 'USD' : 'CAD'; save(); });
 
 const dMsg = (t, bad) => { const m = $('d-msg'); m.textContent = t; m.classList.toggle('err', !!bad); };
-$('d-export').addEventListener('click', () => {
+// Save Backup: on phones, the share menu (iCloud Drive, Google Drive, email). Everywhere else, or if sharing fails, a download.
+let sharing = false;
+async function saveBackup() {
+  if (sharing) return;
+  const name = 'book-of-mine-backup-' + todayStr() + '.json';
   const blob = new Blob([JSON.stringify(db)], { type: 'application/json' });
-  const a = el('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'book-of-mine-backup-' + todayStr() + '.json';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  dMsg('Backup saved to your downloads.');
+  const say = (t) => { dMsg(t); toast(t); }; // the message line can be off the screen
+  let shared = false;
+  if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare) {
+    sharing = true;
+    try {
+      const file = new File([blob], name, { type: 'application/json' });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); shared = true; }
+    } catch (e) {
+      if (e && e.name === 'AbortError') { say('Backup not saved.'); return; }
+    } finally { sharing = false; }
+  }
+  if (!shared) {
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   try { localStorage.setItem(BAKKEY, todayStr()); localStorage.removeItem(BAKSNOOZE); } catch (e) { /* fine */ }
   if (db.accounts.length) startSet({ backup: true });
   render();
-});
+  say(shared ? 'Backup shared. Keep it somewhere that isn\'t only this phone.' : 'Backup saved to your downloads.');
+}
+$('d-export').addEventListener('click', saveBackup);
+$('set-bak').addEventListener('change', (e) => { db.settings.backupEvery = e.target.value === '1' ? 1 : 7; save(); });
 /* ---------- Spreadsheet export (.xlsx, opens in Excel and Google Sheets) ---------- */
 const xmlEsc = (v) => String(v).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const colName = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
@@ -3162,7 +3190,7 @@ $('d-sample').addEventListener('click', async () => {
 $('d-clear').addEventListener('click', async () => {
   const n = db.accounts.length, o = db.orders.length, m = db.months.length;
   if (!n && !o && !m) { dMsg('Nothing to clear.'); return; }
-  const t = await ask('This deletes ' + plural(n, 'account') + ' and prospects, ' + plural(o, 'sale') + ' and ' + plural(m, 'month') + ' on this device. Your plan, product types and colour stay. Save a backup first if you might want them back.', { word: 'CLEAR', ok: 'Clear', danger: true });
+  const t = await ask('This deletes ' + plural(n, 'account') + ' and prospects, ' + plural(o, 'sale') + ' and ' + plural(m, 'month') + ' on this device. Your plan, product types and colour stay. Save a backup first if you might want them back. Your daily copies are kept.', { word: 'CLEAR', ok: 'Clear', danger: true });
   if (!t || !(await letGo())) return;
   db.accounts = [];
   db.orders = [];
@@ -3175,9 +3203,10 @@ $('d-clear').addEventListener('click', async () => {
   dMsg('Accounts, prospects, sales and months cleared. Your settings are kept.' + rescueKept());
 });
 $('d-erase').addEventListener('click', async () => {
-  const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device.' + (heldRaw != null || rescued().length ? ' The saved data Book Of Mine couldn\'t read goes too, so download it from Today first if you want it.' : ''), { word: 'ERASE', ok: 'Erase Everything', danger: true });
+  const t = await ask('This deletes every account, sale and month AND resets your plan and settings on this device. Your daily copies go too.' + (heldRaw != null || rescued().length ? ' The saved data Book Of Mine couldn\'t read goes too, so download it from Today first if you want it.' : ''), { word: 'ERASE', ok: 'Erase Everything', danger: true });
   if (!t) return;
   rescueDrop();
+  const gone = await daysDrop();
   startSet(null);
   // The privacy page says this removes everything, so a new localStorage key has to be added here too.
   for (const k of [UIKEY, TOURKEY, CHKKEY, NOTEKEY, BAKKEY, BAKSNOOZE, TALKKEY]) { try { localStorage.removeItem(k); } catch (e) { /* storage is off */ } }
@@ -3187,7 +3216,7 @@ $('d-erase').addEventListener('click', async () => {
   db = clean(null);
   save();
   renderSettings();
-  dMsg('Everything erased.');
+  dMsg(gone ? 'Everything erased, daily copies too.' : 'Your book is erased, but the daily copies couldn\'t be deleted. Tap Delete Daily Copies to try again.', !gone);
 });
 
 /* ---------- Sample data (made up) ---------- */
@@ -3797,6 +3826,8 @@ const WORDS = [
   ['Commission', 'What your plan pays you on your sales or your GP.'],
   ['Rate Step', 'A point where your rate changes, like 10% normally and 12% once the month reaches 25% GP.'],
   ['Expected', 'What your plan says you should be paid for a month. Book Of Mine works it out for you.'],
+  ['Daily Copy', 'A copy of your book that Book Of Mine makes by itself each day you open it. It\'s kept on this device, so it can undo a mistake but can\'t replace a lost phone.'],
+  ['Backup', 'A file with your whole book in it. Keep it off your phone, so you can get everything back on a new one.'],
   ['Paid', 'What actually showed up on your cheque. You type this in.'],
   ['Diff', 'Paid minus expected. If it\'s below zero, you may have been short paid, so ask about it.'],
   ['Target', 'Your goal for one month. It fills the progress bars, and it can trigger a bonus if your plan has one.'],
@@ -4546,25 +4577,141 @@ function renderBackupNudge() {
   let first = t;
   for (const a of db.accounts) { if (a.added && a.added < first) first = a.added; for (const l of a.log) if (l.d < first) first = l.d; }
   for (const o of db.orders) if (o.d < first) first = o.d;
-  const used = last || daysSince(first) >= 7 || !db.accounts.some((a) => a.added); // older books (no added dates) keep the old rule
-  const show = db.accounts.length >= 3 && age >= 14 && used && !(snooze && snooze > t) && !tourEls && $('tod-start').hidden;
+  const used = last || db.settings.backupEvery === 1 || daysSince(first) >= 7 || !db.accounts.some((a) => a.added); // older books (no added dates) keep the old rule
+  const show = db.accounts.length >= 3 && age >= db.settings.backupEvery && used && !(snooze && snooze > t) && !tourEls && $('tod-start').hidden;
   box.hidden = !show;
   if (!show) return;
-  $('tod-bak-t').textContent = last ? 'Your last backup was ' + age + ' days ago.' : 'You haven’t saved a backup yet.';
+  $('tod-bak-t').textContent = last ? 'Your last backup was ' + plural(age, 'day') + ' ago.' : 'You haven’t saved a backup yet.';
 }
 $('tod-bak-go').addEventListener('click', () => $('d-export').click());
 $('tod-bak-no').addEventListener('click', () => {
-  const d = new Date(); d.setDate(d.getDate() + 3);
+  const d = new Date(); d.setDate(d.getDate() + (db.settings.backupEvery === 1 ? 1 : 3));
   try { localStorage.setItem(BAKSNOOZE, dayStr(d)); } catch (e) { /* fine */ }
   renderBackupNudge();
 });
+// ---- Daily copies (v42) ----
+// The book as it was when it was first opened each day, newest 7 kept. They live in IndexedDB, not localStorage,
+// so they can never use up the room the book itself needs to save.
+// Keys are days (2027-01-01), plus 'undo': what was here just before the last Go Back.
+const DAYS_DB = 'repbook.days', DAYS_KEEP = 7;
+let daysErr = false;
+function daysRun(mode, fn) {
+  return new Promise((res, rej) => {
+    const open = indexedDB.open(DAYS_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('days');
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => {
+      const d = open.result;
+      try {
+        const tx = d.transaction('days', mode);
+        const out = fn(tx.objectStore('days'));
+        tx.oncomplete = () => { d.close(); res(out && out.result); };
+        tx.onerror = tx.onabort = () => { d.close(); rej(tx.error); };
+      } catch (e) { d.close(); rej(e); }
+    };
+  });
+}
+const hasBook = (b) => b.accounts.length || b.orders.length || b.quotes.length || b.months.length;
+let copiedDay = '';
+async function dailyCopy() {
+  const t = todayStr();
+  if (copiedDay === t) return;
+  // From what's saved, not what's in memory: another tab may have saved since this one loaded.
+  let raw = null;
+  try {
+    raw = localStorage.getItem(KEY);
+    const d = raw && JSON.parse(raw);
+    if (!d || !isBook(d) || !hasBook(clean(d))) return;
+  } catch (e) { return; } // unreadable data never becomes a daily copy
+  copiedDay = t;
+  try {
+    await daysRun('readwrite', (st) => {
+      const rq = st.getAllKeys();
+      rq.onsuccess = () => {
+        const days = rq.result.filter(isDay);
+        if (!days.includes(t)) { st.put({ raw, at: Date.now() }, t); days.push(t); }
+        days.sort().slice(0, -DAYS_KEEP).forEach((k) => st.delete(k));
+      };
+    });
+    daysErr = false;
+  } catch (e) { copiedDay = ''; daysErr = true; }
+}
+async function daysList() {
+  const out = [];
+  await daysRun('readonly', (st) => {
+    st.openCursor().onsuccess = (e) => {
+      const c = e.target.result;
+      if (!c) return;
+      try { out.push({ k: c.key, at: c.value.at, book: clean(JSON.parse(c.value.raw)) }); } catch (x) { /* skip it */ }
+      c.continue();
+    };
+  });
+  return out.sort((x, y) => (x.k === 'undo' ? -1 : y.k === 'undo' ? 1 : x.k < y.k ? 1 : -1));
+}
+async function daysDrop() {
+  try { await daysRun('readwrite', (st) => st.clear()); return true; } catch (e) { return !window.indexedDB; }
+}
+const dayName = (x) => (x.k === 'undo' ? 'Before You Went Back' : 'Start Of ' + dayLabel(x.k, true));
+const bookSize = (b) => [plural(b.accounts.length, 'account'), plural(b.orders.length, 'sale'), plural(b.months.length, 'month')].join(', ');
+let daysTurn = 0;
+async function renderDays() {
+  const turn = ++daysTurn;
+  let list = [], bad = daysErr;
+  try { list = await daysList(); } catch (e) { bad = true; }
+  if (turn !== daysTurn) return; // a newer draw is on its way
+  $('day-list').replaceChildren(...list.map((x) => {
+    const li = el('li');
+    const w = el('div');
+    w.append(el('b', null, dayName(x)), el('small', null, bookSize(x.book)));
+    const b = el('button', 'btn', 'Go Back');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Go back to ' + dayName(x));
+    b.addEventListener('click', () => goBack(x));
+    li.append(w, b);
+    return li;
+  }));
+  $('day-none').hidden = !!list.length && !bad;
+  $('day-none').textContent = bad ? 'This browser couldn\'t make or open daily copies, so save a backup often.' : 'No copies yet. The first one is made the next day you open Book Of Mine.';
+  $('day-del').hidden = !list.length;
+}
+async function goBack(x) {
+  const undo = x.k === 'undo';
+  if (!(await ask((undo ? 'Put back what was here before you went back?' : 'Go back to the start of ' + dayLabel(x.k) + '?') + ' It has ' + bookSize(x.book) + ', plus the plan and settings from then. Anything newer goes away, but a copy of what\'s here now is kept so you can undo this.', { ok: 'Go Back', danger: true })) || !(await letGo())) return;
+  const was = JSON.stringify(db), keep = hasBook(db);
+  let wasRaw = null;
+  try { wasRaw = localStorage.getItem(KEY); localStorage.setItem(KEY, JSON.stringify(x.book)); }
+  catch (e) { ask('There isn\'t enough room on this device for that copy, so nothing was changed.', { alone: true }); return; }
+  try { if (keep) await daysRun('readwrite', (st) => st.put({ raw: was, at: Date.now() }, 'undo')); }
+  catch (e) {
+    try { if (wasRaw == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, wasRaw); } catch (err) { /* it fitted a moment ago */ }
+    ask('Book Of Mine couldn\'t keep a copy of what\'s here now, so nothing was changed.', { alone: true });
+    return;
+  }
+  db = x.book;
+  startSet({ off: true });
+  save();
+  renderSettings();
+  render();
+  toast(undo ? 'Put back.' : 'You\'re back to the start of ' + dayLabel(x.k, true) + '.');
+  dMsg(undo ? 'Put back.' : 'You\'re back to the start of ' + dayLabel(x.k) + '. To undo, pick Before You Went Back.' + rescueKept());
+}
+$('day-del').addEventListener('click', async () => {
+  if (!(await ask('Delete all the daily copies? This can\'t be undone. Your book stays, and a new copy is made the next day you open Book Of Mine.', { ok: 'Delete Copies', danger: true }))) return;
+  const ok = await daysDrop();
+  toast(ok ? 'Daily copies deleted.' : 'The daily copies couldn\'t be deleted. Try again.');
+  renderDays();
+});
+const dailyCheck = () => { if (document.visibilityState === 'visible') dailyCopy().then(() => { if (!$('view-settings').hidden && !$('day-list').closest('[data-grp]').hidden) renderDays(); }); };
+document.addEventListener('visibilitychange', dailyCheck);
+window.addEventListener('pageshow', dailyCheck);
+setInterval(() => { if (copiedDay !== todayStr()) dailyCheck(); }, 60 * 1000);
 // ---- Saved data that couldn't be read ----
 function renderRescue() {
   const has = rescued().length > 0;
   $('tod-resc').hidden = !has && heldRaw == null;
   $('tod-resc-t').textContent = heldRaw != null
-    ? 'There\'s no room on this device to keep a copy of it, so Book Of Mine won\'t save anything new yet. Tap Download Copy first, then restore your last backup if you have one.'
-    : 'A copy of it was kept on this device. If you have a backup, restore it. You can also download the copy: someone technical may be able to get your accounts out of it.';
+    ? 'There\'s no room on this device to keep a copy of it, so Book Of Mine won\'t save anything new yet. Tap Download Copy first, then restore your last backup, or go back to a daily copy.'
+    : 'A copy of it was kept on this device. Restore a backup, or go back to a daily copy. You can also download the copy: someone technical may be able to get your accounts out of it.';
   $('tod-resc-del').hidden = heldRaw != null;
 }
 const rescueKept = () => (rescued().length ? ' The copy of the data Book Of Mine couldn\'t read is still on this device. You can delete it on Today.' : '');
